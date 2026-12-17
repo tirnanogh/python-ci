@@ -1,0 +1,110 @@
+# Policy and usage
+
+## What each update gets
+
+| Case | What happens |
+|---|---|
+| Patch or minor release | Proposed 3 days after its release, grouped in one PR a week, merged alone if CI passes |
+| Major release | One PR each, labelled `major`, never merged without me |
+| Security fix | Proposed right away, labelled `security`, no 3-day wait |
+| Indirect dependencies | Refreshed in `uv.lock` once a week, merged alone if CI passes |
+| GitHub Actions | Pinned by commit SHA, updated by Renovate like any dependency |
+| Known vulnerability in what CI installs | The build fails |
+
+Every change goes through a PR, so the history says what changed, when, and whether a person or the bot merged it.
+
+The ranges in `pyproject.toml` stay open (`numpy>=2.0`). `uv.lock` only pins my CI. People who use the libraries get whatever their resolver picks within those ranges, so they can always reach a fixed version without waiting for me.
+
+## What's in it
+
+- [`.github/workflows/python-ci.yml`](../.github/workflows/python-ci.yml): the reusable workflow
+  - `check`: ruff, pyright and pytest on each Python version (3.12 to 3.14 by default)
+  - `audit`: exports exactly what `uv sync` installs, pinned and hashed, and runs pip-audit on it. A project can ignore an advisory that has no fix yet, by ID.
+- [`.github/workflows/fix-pr.yml`](../.github/workflows/fix-pr.yml): the agent, a reusable workflow around the Claude Code GitHub Action, with its guardrails ([decision 8](decisions/08-agent-summarizes-and-fixes.md))
+- [`default.json`](../default.json): the Renovate preset with the policy above
+- [`docs/failure-classes.md`](failure-classes.md): the classes of broken updates, the probable process and who acts for each, and the trust ladder
+- [`docs/decisions/`](decisions/): one short file per decision
+
+Settings that belong to a project stay in its `pyproject.toml`, like the pyright level, ruff rules and pytest options. CI and the editor then read the same config.
+
+## How a project uses it
+
+`.github/workflows/ci.yml`:
+
+```yaml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@<commit sha>  # v1.0.0
+    # Optional, the default is 3.12 to 3.14
+    with:
+      python-versions: '["3.13", "3.14"]'
+
+  # The agent, on a Renovate PR whose build fails
+  fix:
+    needs: ci
+    if: >-
+      failure() && github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'renovate[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@<commit sha>  # v1.0.0
+    with:
+      trigger: ci-failure
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+`.github/workflows/agent.yml`, for the label triggers. It's a separate file on purpose. A CI run started by a label would skip its jobs, and GitHub counts a skipped job as passing for a required check, so a red build could merge.
+
+```yaml
+name: Agent
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  # A new major gets a summary, needs-agent asks for a full run
+  agent:
+    if: >-
+      github.event.label.name == 'needs-agent' ||
+      (github.event.label.name == 'major' && github.event.pull_request.user.login == 'renovate[bot]')
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@<commit sha>  # v1.0.0
+    with:
+      trigger: ${{ github.event.label.name == 'major' && 'summary' || 'label' }}
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+`renovate.json`:
+
+```json
+{
+  "extends": ["github>tirnanogh/python-ci"]
+}
+```
+
+Plus `uv.lock` committed, and `main` protected with the CI checks required, so auto-merge waits for a green build. For the agent, the [Claude GitHub app](https://github.com/apps/claude) installed on the repo and a `CLAUDE_CODE_OAUTH_TOKEN` secret (from `claude setup-token`), or an API key.
+
+The workflow is pinned by SHA like any other action. Renovate updates that pin too, so a change here reaches each project as a PR that runs its own CI first.

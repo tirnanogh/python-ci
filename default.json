@@ -1,0 +1,75 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared update policy for the Python projects. The reasons are in README.md and docs/decisions/.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "rangeStrategy": "update-lockfile",
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "schedule": [
+    "* 0-5 * * 1"
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true
+  },
+  "vulnerabilityAlerts": {
+    "minimumReleaseAge": null,
+    "schedule": [],
+    "labels": [
+      "security"
+    ]
+  },
+  "osvVulnerabilityAlerts": true,
+  "packageRules": [
+    {
+      "description": "Patch and minor updates: one PR a week, merged when CI passes",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin"
+      ],
+      "groupName": "non-major updates",
+      "automerge": true
+    },
+    {
+      "description": "Major updates: one PR each, never merged without me",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "labels": [
+        "major"
+      ]
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Python tools run with a pinned uvx in workflows and CLAUDE.md, such as pip-audit and zizmor",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/",
+        "/^CLAUDE\\.md$/"
+      ],
+      "matchStrings": [
+        "uvx (?<depName>[A-Za-z0-9_.-]+)==(?<currentValue>[^\\s\"']+)"
+      ],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "npm tools run with a pinned npx in workflows and CLAUDE.md, such as the Renovate validator",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/",
+        "/^CLAUDE\\.md$/"
+      ],
+      "matchStrings": [
+        "npx --yes --package (?<depName>[a-z0-9@/._-]+)@(?<currentValue>\\d[^\\s\"']*)"
+      ],
+      "datasourceTemplate": "npm"
+    }
+  ]
+}

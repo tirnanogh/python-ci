@@ -1,0 +1,63 @@
+name: Python CI
+
+# Reusable workflow, called from each project's ci.yml.
+# Settings that belong to the project (pyright level, ruff rules, pytest options)
+# stay in its pyproject.toml, so CI and the IDE read the same config.
+on:
+  workflow_call:
+    inputs:
+      python-versions:
+        description: JSON list of the Python versions to test on
+        type: string
+        default: '["3.12", "3.13", "3.14"]'
+      audit-ignore:
+        description: Space-separated advisory IDs to ignore, for a known vulnerability with no fixed version yet. Say why next to it in the caller.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.python-versions) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync
+      - name: Lint
+        run: uv run ruff check
+      - name: Types (pyright)
+        run: uv run pyright
+      - name: Tests
+        run: uv run pytest
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+
+      # The same packages uv sync installs, pinned and hashed.
+      # With hashes, pip-audit checks the list as is instead of resolving it again with pip.
+      - name: Export the resolved dependencies
+        run: uv export --format requirements-txt --no-emit-project --quiet > "$RUNNER_TEMP/requirements.txt"
+
+      # The ignored IDs go through an environment variable, never straight into the script.
+      - name: Known vulnerabilities (pip-audit)
+        env:
+          AUDIT_IGNORE: ${{ inputs.audit-ignore }}
+        run: |
+          ignore=()
+          for id in $AUDIT_IGNORE; do ignore+=(--ignore-vuln "$id"); done
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off "${ignore[@]}"
