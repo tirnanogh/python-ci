@@ -44,7 +44,7 @@ permissions:
 
 jobs:
   ci:
-    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@<commit sha>  # v1.0.0
+    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@0fc2a670f2e2e4fc84059a50e8949e9c26262de1  # v1.0.0
     # Optional, the default is 3.12 to 3.14
     with:
       python-versions: '["3.13", "3.14"]'
@@ -60,7 +60,7 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@<commit sha>  # v1.0.0
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@0fc2a670f2e2e4fc84059a50e8949e9c26262de1  # v1.0.0
     with:
       trigger: ci-failure
     secrets:
@@ -90,7 +90,7 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@<commit sha>  # v1.0.0
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@0fc2a670f2e2e4fc84059a50e8949e9c26262de1  # v1.0.0
     with:
       trigger: ${{ github.event.label.name == 'major' && 'summary' || 'label' }}
     secrets:
