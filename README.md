@@ -39,7 +39,7 @@ The first figures come from the agent's first real runs, on 17 December 2026. It
 
 ## How it was built
 
-I start from a spec and from how I'll check it. Before writing any code, I wrote a plan with the goal, the steps and the decisions to make. Here the [decisions](docs/decisions/README.md) and the [classes of problems](docs/failure-classes.md) are that spec, and they stay up to date. Tests for the setup come next. Until then, each piece was checked against the real thing before I relied on it. The audit had to fail on a Pillow with known vulnerabilities, and the Renovate preset had to pass the current validator.
+I start from a spec and from how I'll check it. Before writing any code, I wrote a plan with the goal, the steps and the decisions to make. Here the [decisions](docs/decisions/README.md) and the [classes of problems](docs/failure-classes.md) are that spec, and they stay up to date. The audit and the metrics have tests, end-to-end tests come next. Until then, each piece was checked against the real thing before I relied on it. The audit had to fail on a Pillow with known vulnerabilities, and the Renovate preset had to pass the current validator.
 
 Claude Code wrote most of the files from that spec, with the project's rules in [CLAUDE.md](CLAUDE.md). I reviewed the policy, the docs and the decisions closely. I work with it like a fast colleague whose work I check, not a source I take at its word. It pushed back on my plan and found a real gap, which made me reverse one of my own rules ([decision 12](docs/decisions/12-commit-uv-lock.md)). It also made mistakes, and the checks caught them, not my trust.
 
