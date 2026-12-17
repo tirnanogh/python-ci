@@ -8,7 +8,7 @@
 | Major release | One PR each, labelled `major`, never merged without me |
 | Python version (`.python-version`, `requires-python`) | One PR each, labelled `python`, never merged without me. CI tests a fixed list of versions, so a green build says nothing about the new one |
 | Security fix | Proposed right away, labelled `security`, no 3-day wait |
-| Indirect dependencies | Refreshed in `uv.lock` once a week, merged alone if CI passes |
+| Indirect dependencies | Audited on every build like the direct ones. Their versions are refreshed in `uv.lock` once a week, merged alone if CI passes. A security fix can't wait for Monday: `uv lock --upgrade-package NAME` |
 | GitHub Actions | Pinned by commit SHA, updated by Renovate like any dependency |
 | Known vulnerability a PR brings in | The PR fails, unless it has the `accept-vulnerability` label |
 | Known vulnerability already on `main` | A warning on PRs, a failure on `main` and on the Monday build, until it's fixed or ignored with a reason and an end date |
