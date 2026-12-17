@@ -45,8 +45,6 @@ Claude Code wrote most of the files from that spec, with the project's rules in 
 
 The shape of the agent is mine. Claude's first version followed one recipe, find a fix and push it. I asked for classes of problems, each with its probable process. I made the summary the main output, and the agent gets more responsibility only as it earns it, one class at a time.
 
-Its first real runs couldn't read a changelog, and the log only counted the refused commands. Recording which ones were refused showed two causes. One was a read-only command missing from its allow list, which I allowed. The other was `gh api`, which I kept refused, since the same command can also write. The agent had said in its summary that it couldn't read the notes, so the gap showed instead of hiding.
-
 ## What's next
 
 - Tests for the setup itself.
