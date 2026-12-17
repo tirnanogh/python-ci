@@ -32,6 +32,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: ${{ matrix.python }}
+          # No dependency cache, see decision 10
+          enable-cache: false
       - run: uv sync
       - name: Lint
         run: uv run ruff check
@@ -47,6 +49,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          # No dependency cache, see decision 10
+          enable-cache: false
 
       # The same packages uv sync installs, pinned and hashed.
       # With hashes, pip-audit checks the list as is instead of resolving it again with pip.

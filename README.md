@@ -25,17 +25,17 @@ The point is to spend people's attention where it matters, not to take people ou
 
 ## What I measure
 
-I want to know whether this saves time, and whether the agent deserves more responsibility, rather than guess. The figures come from the PR history on GitHub, by label and author, and the agent's token usage and cost from a small file each of its runs keeps, next to a summary on the run's page. No extra tool.
+I want to know whether this saves time, and whether the agent deserves more responsibility, rather than guess. The figures come from the PR history on GitHub, by label and author, and the agent's token usage and cost from a small file each of its runs keeps, next to a summary on the run's page. A small [pandas script](src/update_metrics/) reads both through `gh` and prints the tables below. No extra service.
 
 | Metric | What it shows |
 |---|---|
 | Share of updates merged with no human, by update type | Whether the policy really takes routine work off me |
-| Time from release to merge, security fixes apart | How fast a fix actually reaches the code |
+| Time from Renovate's PR to merge, security fixes apart | How fast a fix actually reaches the code, on top of the 3-day wait |
 | Updates that broke CI, by class of problem | Where the real work is |
 | Agent fixes by class: kept as is, changed, reverted | The record behind the trust ladder |
 | Agent cost per run | Whether it's worth it |
 
-No figures yet. The setup is new, and I'll publish them once there are enough real updates to mean something.
+The first figures come from the agent's first real runs, on 17 December 2026. It summarized the same Renovate major three times, while I fixed what the runs showed, at $0.07 to $0.08 each (API equivalent), 8 to 9 turns and about 20 seconds per run. The other metrics need a few weeks of real updates before they mean something. The script itself runs in this repo's CI, through the same shared workflow the projects use.
 
 ## How it was built
 
@@ -45,10 +45,12 @@ Claude Code wrote most of the files from that spec, with the project's rules in 
 
 The shape of the agent is mine. Claude's first version followed one recipe, find a fix and push it. I asked for classes of problems, each with its probable process. I made the summary the main output, and the agent gets more responsibility only as it earns it, one class at a time.
 
+Its first real runs couldn't read a changelog, and the log only counted the refused commands. Recording which ones were refused showed two causes. One was a read-only command missing from its allow list, which I allowed. The other was `gh api`, which I kept refused, since the same command can also write. The agent had said in its summary that it couldn't read the notes, so the gap showed instead of hiding.
+
 ## What's next
 
 - Tests for the setup itself.
-- A first real run of the agent, then the first figures.
+- A few weeks of real updates, for the other metrics.
 - A summary and my decision on security fixes that aren't clear cut, a minor or major fix, or one that fails CI.
 - Cascading merges between release branches, for projects with several supported versions.
 - Contract snapshots, so even a major can merge alone when nothing my code uses changed.

@@ -25,6 +25,7 @@ The ranges in `pyproject.toml` stay open (`numpy>=2.0`). `uv.lock` only pins my 
   - `audit`: exports exactly what `uv sync` installs, pinned and hashed, and runs pip-audit on it. A project can ignore an advisory that has no fix yet, by ID.
 - [`.github/workflows/fix-pr.yml`](../.github/workflows/fix-pr.yml): the agent, a reusable workflow around the Claude Code GitHub Action, with its guardrails ([decision 8](decisions/08-agent-summarizes-and-fixes.md))
 - [`default.json`](../default.json): the Renovate preset with the policy above
+- [`src/update_metrics/`](../src/update_metrics/): the metrics of the README, from the PR history and the agent's usage files, through `gh`. Run it with `uv run python -m update_metrics owner/repo ...`
 - [`docs/failure-classes.md`](failure-classes.md): the classes of broken updates, the probable process and who acts for each, and the trust ladder
 - [`docs/decisions/`](decisions/): one short file per decision
 
