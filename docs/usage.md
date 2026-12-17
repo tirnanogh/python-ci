@@ -6,6 +6,7 @@
 |---|---|
 | Patch or minor release | Proposed 3 days after its release, grouped in one PR a week, merged alone if CI passes |
 | Major release | One PR each, labelled `major`, never merged without me |
+| Python version (`.python-version`, `requires-python`) | One PR each, labelled `python`, never merged without me. CI tests a fixed list of versions, so a green build says nothing about the new one |
 | Security fix | Proposed right away, labelled `security`, no 3-day wait |
 | Indirect dependencies | Refreshed in `uv.lock` once a week, merged alone if CI passes |
 | GitHub Actions | Pinned by commit SHA, updated by Renovate like any dependency |

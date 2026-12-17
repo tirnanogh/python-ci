@@ -10,6 +10,7 @@ How much the tests can be trusted, and where a person's time is best spent.
 - Every update waits 3 days after its release. A broken or malicious release is often found and pulled in that time, by others.
 - Security fixes skip the wait and the weekly schedule. Waiting 3 days would leave a known hole open for 3 days. After that they follow the same rules as any update. A patch or minor merges alone if CI passes, a major waits for me.
 - Majors get one PR each and wait for me.
+- Python version updates too. Renovate counts 3.14 to 3.15 as a minor, but CI tests a fixed list of versions, so its green build wouldn't cover the new one.
 - `main` requires the CI checks, so nothing merges on a red build.
 
 ## The trade-offs

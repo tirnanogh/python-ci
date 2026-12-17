@@ -11,6 +11,7 @@
   "schedule": [
     "* 0-5 * * 1"
   ],
+  "semanticCommits": "disabled",
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true
@@ -43,6 +44,17 @@
       "automerge": false,
       "labels": [
         "major"
+      ]
+    },
+    {
+      "description": "Python version updates: one PR each, never merged without me, since CI tests a fixed list of versions",
+      "matchDepNames": [
+        "python"
+      ],
+      "groupName": null,
+      "automerge": false,
+      "labels": [
+        "python"
       ]
     }
   ],
