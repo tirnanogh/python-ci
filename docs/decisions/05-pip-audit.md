@@ -12,7 +12,7 @@ pip-audit, run on the exact list `uv sync` installs, exported by uv with hashes.
 
 - It takes a requirements list, so uv exports one first.
 - osv-scanner reads `uv.lock` directly and covers many languages in one tool. That's what it does that pip-audit doesn't.
-- I checked it by hand before relying on it. On `pillow==10.0.0` it listed 70 advisories (on 2026-12-17) and failed with exit code 1. Ignoring all 70 by ID made it pass.
+- I checked it by hand before relying on it. On `pillow==10.0.0` it reported 70 known vulnerabilities (on 2026-12-17) and failed with exit code 1. They are 54 distinct advisories: pip-audit lists some twice, so the audit step counts IDs, not lines. Ignoring them all by ID made it pass.
 
 ## What would change my mind
 

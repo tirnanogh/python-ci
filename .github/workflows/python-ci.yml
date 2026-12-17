@@ -192,7 +192,10 @@ jobs:
                       status, level = "known vulnerability", "error"
                       problems.append(f"{where}. Update it (Renovate's security PR, or uv lock --upgrade-package "
                                       f"{vuln['package']}), or add an ignore entry with a reason and an end date.")
-                  print(f"::{level} title=Known vulnerability::{where}: {status}")
+
+                  # Errors get their annotation below, with what to do, so each problem shows once
+                  if level != "error":
+                      print(f"::{level} title=Known vulnerability::{where}: {status}")
                   rows.append(f"| {vuln['package']} | {vuln['version']} | {vuln['id']} | {vuln['fixed']} | {status} |")
 
               lines = ["### Known vulnerabilities", ""]
