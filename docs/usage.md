@@ -14,6 +14,8 @@
 
 Every change goes through a PR, so the history says what changed, when, and whether a person or the bot merged it.
 
+Renovate keeps its PRs rebased on `main`. The agent only runs when a PR's workflows match `main`, a safety check of the Claude Code action, so a PR left behind after a python-ci update would silently get no agent.
+
 The ranges in `pyproject.toml` stay open (`numpy>=2.0`). `uv.lock` only pins my CI. People who use the libraries get whatever their resolver picks within those ranges, so they can always reach a fixed version without waiting for me.
 
 ## What's in it

@@ -12,6 +12,7 @@
     "* 0-5 * * 1"
   ],
   "semanticCommits": "disabled",
+  "rebaseWhen": "behind-base-branch",
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true
