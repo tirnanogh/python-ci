@@ -30,7 +30,7 @@ The prompt in [`fix-pr.yml`](../.github/workflows/fix-pr.yml) holds a short copy
 | New lint rule | Only ruff fails, after a ruff upgrade | Fix the code. Turning the rule off is a config change | Agent fixes, or I decide on the rule | 2 |
 | Behavior change | Tests fail on values, the output differs | Is it an upstream bug fix or a regression? Expected values are never updated blindly | Agent summarizes, I decide | 1 |
 | Can't install or resolve | Dropped Python version, conflict, missing wheel | Needs a range or Python version change in `pyproject.toml` | Agent summarizes, I decide | 1 |
-| Known vulnerability, no fix yet | Audit fails, no fixed version | Collect the advisory, check whether my code uses the affected part, propose an ignore or a replacement | Agent summarizes, I decide | 1 |
+| Known vulnerability, no fix yet | The audit fails on a vulnerability the PR brings in, with no fixed version | Collect the advisory, check whether my code uses the affected part, propose the `accept-vulnerability` label, an ignore entry or a replacement | Agent summarizes, I decide | 1 |
 | Broken upstream release | An upstream issue confirms a regression, or the release was yanked | Hold the update until the next release | Agent finds the upstream issue, I decide | 1 |
 | Flaky or infrastructure | Network error, runner failure, unrelated to the update | Rerun, no code change | Agent says so | 1 |
 | Major that passes CI | Green build, `major` label | Summarize what changed upstream that touches code this repo uses, and what the tests may not cover | Agent summarizes, I decide | 1 |

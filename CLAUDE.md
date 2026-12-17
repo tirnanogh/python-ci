@@ -9,9 +9,14 @@ the policy, the classes of problems and the decisions.
 ```sh
 uvx zizmor==1.33.1 --offline .github/workflows
 npx --yes --package renovate@45.39.2 -- renovate-config-validator --strict default.json renovate.json
+uv run pytest && uv run pyright && uv run ruff check
 ```
 
-Both must be clean. The self-check workflow runs the same two commands in CI.
+All must be clean. The self-check workflow runs the same commands in CI, the last line through
+the shared workflow itself.
+
+The audit's decision step is Python inside `python-ci.yml`, so a project needs nothing but the
+workflow. `tests/test_audit_gate.py` runs it from there: change the rules and their tests together.
 
 ## Conventions
 

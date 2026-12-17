@@ -19,9 +19,9 @@ The point is to spend people's attention where it matters, not to take people ou
 | Who | Does | Never does |
 |---|---|---|
 | Renovate | Proposes every update, merges patch, minor and lock refreshes when CI passes | Merge a major, or anything on a red build |
-| CI | Lint, types, tests, known vulnerabilities, on every change, the bot's and the agent's included | Let a vulnerable version through without an explicit ignore |
+| CI | Lint, types, tests, known vulnerabilities, on every change, the bot's and the agent's included, and on `main` every Monday | Let a PR bring in a vulnerable version, or leave one on `main`, without a decision written down |
 | The agent | On a broken update or a major, summarizes the cause and the changelog entries that touch my code. Fixes the [classes of problems](docs/failure-classes.md) where it has earned it | Merge, run the new code, touch dependencies or CI config, update expected values |
-| Me | Review majors and every agent fix, starting from its summary, decide what to ignore, change the policy | Read every patch release, or every changelog in full |
+| Me | Review majors and every agent fix, starting from its summary, decide which vulnerability to accept and until when, change the policy | Read every patch release, or every changelog in full |
 
 ## What I measure
 

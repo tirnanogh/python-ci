@@ -10,10 +10,6 @@ on:
         description: JSON list of the Python versions to test on
         type: string
         default: '["3.12", "3.13", "3.14"]'
-      audit-ignore:
-        description: Space-separated advisory IDs to ignore, for a known vulnerability with no fixed version yet. Say why next to it in the caller.
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -42,12 +38,19 @@ jobs:
       - name: Tests
         run: uv run pytest
 
+  # A PR is judged on what it brings in, main on what it has. See decision 4.
   audit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To read the PR's labels when the audit runs again after one is added
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          # On a PR, HEAD is GitHub's merge commit and its first parent is the base branch
+          fetch-depth: 2
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           # No dependency cache, see decision 10
@@ -56,13 +59,157 @@ jobs:
       # The same packages uv sync installs, pinned and hashed.
       # With hashes, pip-audit checks the list as is instead of resolving it again with pip.
       - name: Export the resolved dependencies
-        run: uv export --format requirements-txt --no-emit-project --quiet > "$RUNNER_TEMP/requirements.txt"
+        run: uv export --format requirements-txt --no-emit-project --quiet > "$RUNNER_TEMP/head.txt"
 
-      # The ignored IDs go through an environment variable, never straight into the script.
-      - name: Known vulnerabilities (pip-audit)
-        env:
-          AUDIT_IGNORE: ${{ inputs.audit-ignore }}
+      - name: Export the base branch's dependencies
+        if: github.event_name == 'pull_request'
         run: |
-          ignore=()
-          for id in $AUDIT_IGNORE; do ignore+=(--ignore-vuln "$id"); done
-          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off "${ignore[@]}"
+          git worktree add --quiet --detach "$RUNNER_TEMP/base" HEAD^1
+          if [ -f "$RUNNER_TEMP/base/uv.lock" ]; then
+            uv export --project "$RUNNER_TEMP/base" --frozen --format requirements-txt --no-emit-project --quiet > "$RUNNER_TEMP/base.txt"
+          else
+            echo '{"dependencies": []}' > "$RUNNER_TEMP/base.json"
+          fi
+
+      # pip-audit exits 1 when it finds something: the decision step below reads its report
+      # and fails if the report is missing.
+      - name: Known vulnerabilities (pip-audit)
+        run: |
+          for side in head base; do
+            if [ -f "$RUNNER_TEMP/$side.txt" ]; then
+              uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/$side.txt" --disable-pip --progress-spinner off \
+                --format json --output "$RUNNER_TEMP/$side.json" || true
+            fi
+          done
+
+      # Read now, not from the event, so a label added after the build counts on a re-run
+      - name: Accepted for this PR
+        id: accept
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          accepted=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '[.labels[].name] | index("accept-vulnerability") != null')
+          echo "accepted=$accepted" >> "$GITHUB_OUTPUT"
+
+      # The rules, and the project's settings in [tool.python-ci.audit] of pyproject.toml
+      - name: Decide
+        env:
+          ACCEPTED: ${{ steps.accept.outputs.accepted }}
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+        run: |
+          export HEAD_JSON="$RUNNER_TEMP/head.json"
+          if [ "$IS_PR" = true ]; then export BASE_JSON="$RUNNER_TEMP/base.json"; fi
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import tomllib
+          from datetime import date
+
+          ACCEPT_LABEL = "accept-vulnerability"
+          problems: list[str] = []
+
+
+          def load_audit(path):
+              """The vulnerabilities of one pip-audit JSON report, keyed by package and advisory."""
+
+              with open(path) as f:
+                  report = json.load(f)
+              found = {}
+              for dep in report["dependencies"]:
+                  for vuln in dep.get("vulns", []):
+                      found[(dep["name"], vuln["id"])] = {
+                          "package": dep["name"], "version": dep["version"], "id": vuln["id"],
+                          "aliases": set(vuln.get("aliases", [])), "fixed": ", ".join(vuln.get("fix_versions", [])) or "no fix yet",
+                      }
+              return found
+
+
+          def load_ignores(path):
+              """The project's ignore entries, checked: an entry needs an id, a reason and an end date."""
+
+              if not os.path.exists(path):
+                  return {}, "warn"
+              with open(path, "rb") as f:
+                  config = tomllib.load(f).get("tool", {}).get("python-ci", {}).get("audit", {})
+              unknown = set(config) - {"on-existing", "ignore"}
+              if unknown:
+                  problems.append(f"Unknown key in [tool.python-ci.audit]: {', '.join(sorted(unknown))}")
+              on_existing = config.get("on-existing", "warn")
+              if on_existing not in ("warn", "fail"):
+                  problems.append(f'on-existing must be "warn" or "fail", not "{on_existing}"')
+              ignores = {}
+              for entry in config.get("ignore", []):
+                  if set(entry) != {"id", "reason", "until"} or not isinstance(entry.get("until"), date) \
+                          or not str(entry.get("reason", "")).strip():
+                      problems.append(f"Ignore entry {entry.get('id', '?')} needs exactly an id, a reason and an until date")
+                      continue
+                  ignores[entry["id"]] = entry
+              return ignores, on_existing
+
+
+          def main():
+              today = date.fromisoformat(os.environ["TODAY"]) if os.environ.get("TODAY") else date.today()
+              is_pr = bool(os.environ.get("BASE_JSON"))
+              accepted = os.environ.get("ACCEPTED") == "true"
+              head = load_audit(os.environ["HEAD_JSON"])
+              base = load_audit(os.environ["BASE_JSON"]) if is_pr else {}
+              ignores, on_existing = load_ignores(os.environ.get("PYPROJECT", "pyproject.toml"))
+
+              # Each ignore entry that has passed its end date is a problem of its own, found or not
+              for entry in ignores.values():
+                  if entry["until"] < today:
+                      problems.append(f"Ignore of {entry['id']} ended on {entry['until']}: look again, then remove or extend it")
+
+              rows = []
+              for key, vuln in sorted(head.items()):
+                  entry = next((ignores[i] for i in {vuln["id"], *vuln["aliases"]} if i in ignores), None)
+                  where = f"{vuln['package']} {vuln['version']}, {vuln['id']} (fixed in: {vuln['fixed']})"
+
+                  # An ignore still in force wins, whatever the event
+                  if entry is not None and entry["until"] >= today:
+                      status, level = f"ignored until {entry['until']}: {entry['reason']}", "notice"
+
+                  # On a PR, what it brings in blocks it, unless the PR carries the accept label
+                  elif is_pr and key not in base:
+                      if accepted:
+                          status, level = f"brought in by this PR, accepted with the {ACCEPT_LABEL} label", "warning"
+                      else:
+                          status, level = "brought in by this PR", "error"
+                          problems.append(f"{where} is brought in by this PR. Update it, or add the {ACCEPT_LABEL} label "
+                                          "with the reason in the PR, then re-run the audit.")
+
+                  # On a PR, what the base branch already has is the base branch's problem, by default
+                  elif is_pr:
+                      status, level = "already on the base branch", "warning" if on_existing == "warn" else "error"
+                      if on_existing == "fail":
+                          problems.append(f"{where} is already on the base branch, and on-existing is fail.")
+
+                  # On main, a scheduled or a manual build, any known vulnerability fails
+                  else:
+                      status, level = "known vulnerability", "error"
+                      problems.append(f"{where}. Update it (Renovate's security PR, or uv lock --upgrade-package "
+                                      f"{vuln['package']}), or add an ignore entry with a reason and an end date.")
+                  print(f"::{level} title=Known vulnerability::{where}: {status}")
+                  rows.append(f"| {vuln['package']} | {vuln['version']} | {vuln['id']} | {vuln['fixed']} | {status} |")
+
+              lines = ["### Known vulnerabilities", ""]
+              if rows:
+                  lines += ["| Package | Version | Advisory | Fixed in | Status |", "|---|---|---|---|---|", *rows]
+              else:
+                  lines.append("None found.")
+              if problems:
+                  lines += ["", "To fix:", "", *[f"- {p}" for p in problems]]
+              if os.environ.get("GITHUB_STEP_SUMMARY"):
+                  with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                      f.write("\n".join(lines) + "\n")
+              for p in problems:
+                  print(f"::error title=Audit::{p}")
+              print(f"{len(head)} known vulnerabilities, {len(problems)} to fix")
+              sys.exit(1 if problems else 0)
+
+
+          main()
+          PY

@@ -94,8 +94,8 @@ jobs:
                - lint: only ruff fails after a ruff upgrade. Fix the code, never the config.
                - behavior-change: tests fail on values. Summary only. Never update expected values.
                - install-or-resolve: install or resolution fails. Summary only.
-               - vulnerability-no-fix: the audit fails with no fixed version. Summary only.
-                 Say whether this repo uses the affected part.
+               - vulnerability-no-fix: the audit fails on a vulnerability this PR brings in,
+                 with no fixed version. Summary only. Say whether this repo uses the affected part.
                - broken-upstream: a regression confirmed upstream, or a yanked release.
                  Summary only, link the upstream issue.
                - flaky-or-infra: unrelated to the update. Summary only, say to rerun.

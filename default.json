@@ -20,7 +20,7 @@
   "vulnerabilityAlerts": {
     "minimumReleaseAge": null,
     "schedule": [],
-    "labels": [
+    "addLabels": [
       "security"
     ]
   },

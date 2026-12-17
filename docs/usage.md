@@ -10,7 +10,8 @@
 | Security fix | Proposed right away, labelled `security`, no 3-day wait |
 | Indirect dependencies | Refreshed in `uv.lock` once a week, merged alone if CI passes |
 | GitHub Actions | Pinned by commit SHA, updated by Renovate like any dependency |
-| Known vulnerability in what CI installs | The build fails |
+| Known vulnerability a PR brings in | The PR fails, unless it has the `accept-vulnerability` label |
+| Known vulnerability already on `main` | A warning on PRs, a failure on `main` and on the Monday build, until it's fixed or ignored with a reason and an end date |
 
 Every change goes through a PR, so the history says what changed, when, and whether a person or the bot merged it.
 
@@ -31,6 +32,34 @@ The ranges in `pyproject.toml` stay open (`numpy>=2.0`). `uv.lock` only pins my 
 
 Settings that belong to a project stay in its `pyproject.toml`, like the pyright level, ruff rules and pytest options. CI and the editor then read the same config.
 
+## Known vulnerabilities
+
+The audit judges a PR on what it brings in and `main` on what it has ([decision 4](decisions/04-audit-what-each-build-adds.md)). Each case has its way out:
+
+| Case | What to do |
+|---|---|
+| A PR brings in a vulnerable version I still want | Add the `accept-vulnerability` label, write why in the PR, re-run the audit |
+| `main` has one that doesn't affect the project | An ignore entry in `pyproject.toml`, with a reason and an end date (below) |
+| The fix exists but Renovate hasn't proposed it yet | Tick its box in the Dependency Dashboard issue, under "Pending Status Checks" or "Awaiting Schedule" |
+| Renovate doesn't know the update, or I want it now | `uv lock --upgrade-package NAME`, then a PR of my own |
+| I want to check `main` against today's advisories | `gh workflow run ci.yml --ref main`, or "Run workflow" in the Actions tab |
+
+The project's settings, all optional:
+
+```toml
+[tool.python-ci.audit]
+# A vulnerability already on the base branch, seen in a PR: "warn" (default) or "fail"
+on-existing = "warn"
+
+# One entry per advisory, by its ID or its CVE. An entry without a reason or an end date is an error.
+[[tool.python-ci.audit.ignore]]
+id = "GHSA-xxxx-xxxx-xxxx"
+reason = "Only the sandbox renderer is affected, we never use it"
+until = 2027-03-01
+```
+
+Renovate's security PRs cover the dependencies it reads in `pyproject.toml`. An indirect one gets its fix through the weekly refresh of `uv.lock`, or right away with `uv lock --upgrade-package`.
+
 ## How a project uses it
 
 `.github/workflows/ci.yml`:
@@ -42,12 +71,21 @@ on:
   push:
     branches: [main]
   pull_request:
+  # main against the latest advisories, even when nobody pushed
+  schedule:
+    - cron: "0 6 * * 1"
+  # The "Run workflow" button
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   ci:
+    # pull-requests: read lets the audit see the accept-vulnerability label
+    permissions:
+      contents: read
+      pull-requests: read
     uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@0fc2a670f2e2e4fc84059a50e8949e9c26262de1  # v1.0.0
     # Optional, the default is 3.12 to 3.14
     with:

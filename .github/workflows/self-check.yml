@@ -35,4 +35,7 @@ jobs:
   # The shared workflow, run on this repo's own Python package (the update metrics).
   # Tests a change to python-ci.yml here, before projects get it in a release.
   python:
+    permissions:
+      contents: read
+      pull-requests: read
     uses: $/.github/workflows/python-ci.yml
