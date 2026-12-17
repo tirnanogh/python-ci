@@ -25,7 +25,7 @@ The point is to spend people's attention where it matters, not to take people ou
 
 ## What I measure
 
-I want to know whether this saves time, and whether the agent deserves more responsibility, rather than guess. The figures come from the PR history on GitHub, by label and author, and the cost from the agent's run reports. No extra tool.
+I want to know whether this saves time, and whether the agent deserves more responsibility, rather than guess. The figures come from the PR history on GitHub, by label and author, and the agent's token usage and cost from a small file each of its runs keeps, next to a summary on the run's page. No extra tool.
 
 | Metric | What it shows |
 |---|---|

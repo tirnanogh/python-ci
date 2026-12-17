@@ -61,6 +61,7 @@ jobs:
           fi
 
       - name: Claude Code
+        id: claude
         if: steps.guard.outputs.run == 'true'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23  # v1.0.298
         with:
@@ -116,3 +117,36 @@ jobs:
             --max-turns ${{ inputs.max-turns }}
             --allowedTools "Read,Edit,Write,Glob,Grep,WebFetch,Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*)${{ inputs.trigger != 'summary' && ',Bash(git push)' || '' }},Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(gh label create:*),mcp__github_ci__get_ci_status,mcp__github_ci__get_workflow_run_details,mcp__github_ci__download_job_log"
             --disallowedTools "Bash(gh pr merge:*),Bash(gh api:*)"
+
+      # Token usage and cost of the run, for the metrics. Only these numbers leave the job:
+      # the execution file holds the whole conversation, which a public repo shouldn't publish.
+      - name: Token usage
+        id: usage
+        if: always() && steps.claude.outputs.execution_file != ''
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          PR: ${{ github.event.pull_request.number }}
+          TRIGGER: ${{ inputs.trigger }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          labels=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name | select(startswith("agent:"))] | join(",")')
+          jq --arg repo "$GITHUB_REPOSITORY" --arg pr "$PR" --arg trigger "$TRIGGER" --arg classes "$labels" \
+             --arg run "$GITHUB_RUN_ID" --arg date "$(date -u +%FT%TZ)" '
+            [.[] | select(.type == "result")] | last | {
+              date: $date, repo: $repo, pr: ($pr | tonumber), run: $run, trigger: $trigger,
+              classes: $classes, is_error, num_turns, duration_ms, total_cost_usd,
+              input_tokens: .usage.input_tokens, output_tokens: .usage.output_tokens,
+              cache_creation_input_tokens: .usage.cache_creation_input_tokens,
+              cache_read_input_tokens: .usage.cache_read_input_tokens
+            }' "$EXECUTION_FILE" > "$RUNNER_TEMP/agent-usage.json"
+          jq -r '"### Agent usage\n\n| Turns | Input tokens | Output tokens | Cache read | Cache write | Cost (API equivalent) | Class |\n|---|---|---|---|---|---|---|\n| \(.num_turns) | \(.input_tokens) | \(.output_tokens) | \(.cache_read_input_tokens) | \(.cache_creation_input_tokens) | $\(.total_cost_usd) | \(.classes) |"' \
+            "$RUNNER_TEMP/agent-usage.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "file=$RUNNER_TEMP/agent-usage.json" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the usage for the metrics
+        if: always() && steps.usage.outputs.file != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: agent-usage-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.usage.outputs.file }}
+          retention-days: 90
