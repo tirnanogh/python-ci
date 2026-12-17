@@ -82,8 +82,10 @@ jobs:
                which version to which.
             2. Unless MODE is summary, find the failing CI run for the PR's head commit and
                read its job logs.
-            3. Read the changelog or release notes for those versions. Keep only the entries
-               that touch code this repo actually uses (search the repo for it).
+            3. Read the changelog or release notes for those versions. For a project on
+               GitHub, use gh release view <tag> --repo <owner/repo>, or WebFetch on its
+               changelog. Keep only the entries that touch code this repo actually uses
+               (search the repo for it).
             4. Pick the class that fits, and say why. Fix and Summary only are the class's
                level on the trust ladder in python-ci's docs/failure-classes.md:
                - api-change: import, attribute or signature errors after a major. Fix.
@@ -115,7 +117,7 @@ jobs:
           claude_args: |
             --permission-mode default
             --max-turns ${{ inputs.max-turns }}
-            --allowedTools "Read,Edit,Write,Glob,Grep,WebFetch,Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*)${{ inputs.trigger != 'summary' && ',Bash(git push)' || '' }},Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(gh label create:*),mcp__github_ci__get_ci_status,mcp__github_ci__get_workflow_run_details,mcp__github_ci__download_job_log"
+            --allowedTools "Read,Edit,Write,Glob,Grep,WebFetch,Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*)${{ inputs.trigger != 'summary' && ',Bash(git push)' || '' }},Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(gh label create:*),Bash(gh release view:*),Bash(gh release list:*),mcp__github_ci__get_ci_status,mcp__github_ci__get_workflow_run_details,mcp__github_ci__download_job_log"
             --disallowedTools "Bash(gh pr merge:*),Bash(gh api:*)"
 
       # Token usage and cost of the run, for the metrics. Only these numbers leave the job:
