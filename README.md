@@ -14,7 +14,7 @@ A paved road for dependency updates in my Python projects. The goal is to automa
 
 ## How it started
 
-At a previous job, I raised automating dependency updates. It never got high priority, and we never did it. I had been watching tools like Renovate and Dependabot since around 2018, before GitHub bought Dependabot in 2019 and they became mainstream.
+At a previous job, I raised automating dependency updates. It never got high priority, and we never did it. I had known about tools like Renovate and Dependabot since around 2018, before they became mainstream.
 
 Today it's a challenge every team faces. AI speeds teams up a lot, and it speeds up vulnerability detection too. More advisories come out, and each upgrade still needs someone to judge it.
 
