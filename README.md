@@ -55,7 +55,7 @@ The shape of the agent is mine. Claude's first version followed one recipe, find
 
 ## What's next
 
-- More rules around the [classes of problems](docs/failure-classes.md#what-real-cases-will-decide). The goal is that once a class is validated, the agent fixes it alone and I'm only notified. I'm not an expert in this domain, and rules written without real cases would be contrived. So I wait for real updates to break, see what the agent does with them, and write the rules from that.
+- More rules around the [classes of problems](docs/failure-classes.md#what-real-cases-will-decide). The goal is that once a class is validated, the agent fixes it alone and I'm only notified. I'm security minded, not a security expert, and rules written without real cases would be contrived. So I wait for real updates to break, see what the agent does with them, and write the rules from that.
 - Tests for the setup itself.
 - A few weeks of real updates, for the other metrics.
 - A summary and my decision on security fixes that aren't clear cut, a minor or major fix, or one that fails CI.
