@@ -60,6 +60,44 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The agent can't run git push. It gets this script, which looks at what its commits
+      # change before they leave the runner. It belongs to root, so the agent can't edit it.
+      # tests/test_push_fix.py runs it from here.
+      - name: The only way to push
+        if: steps.guard.outputs.run == 'true' && inputs.trigger != 'summary'
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          sudo mkdir -p /etc/python-ci
+          git rev-parse HEAD | sudo tee /etc/python-ci/start > /dev/null
+          printf '%s\n' "$BRANCH" | sudo tee /etc/python-ci/branch > /dev/null
+          sudo tee /etc/python-ci/push-fix > /dev/null <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          here=$(dirname "$0")
+          start=$(cat "$here/start")
+          branch=$(cat "$here/branch")
+
+          # Everything the agent committed, as the list of files that differ from where it started
+          changed=$(git -c core.quotePath=false diff --name-only --no-renames "$start" HEAD)
+          if [ -z "$changed" ]; then
+            echo "Nothing to push: no commit changes a file." >&2
+            exit 1
+          fi
+
+          # The files that set the rules the agent works under, at any depth
+          refused=$(printf '%s\n' "$changed" |
+            grep -E '(^|/)(pyproject\.toml|uv\.lock|renovate\.json|CLAUDE\.md)$|(^|/)\.github/' || true)
+          if [ -n "$refused" ]; then
+            printf 'Not pushed. A fix may not change these files:\n%s\n' "$refused" >&2
+            exit 1
+          fi
+
+          # Only this PR's branch, whatever the local git config says, and never forced
+          git push origin "HEAD:refs/heads/$branch"
+          SH
+          sudo chmod 755 /etc/python-ci/push-fix
+
       - name: Claude Code
         id: claude
         if: steps.guard.outputs.run == 'true'
@@ -84,7 +122,8 @@ jobs:
                read its job logs.
             3. Read the changelog or release notes for those versions. For a project on
                GitHub, use gh release view <tag> --repo <owner/repo>. When it has no
-               GitHub release, read its CHANGELOG or README with WebFetch. Keep only the
+               GitHub release, read its CHANGELOG or README with WebFetch, which only opens
+               GitHub, PyPI and a few documentation sites. Keep only the
                entries that touch code this repo actually uses (search the repo for it).
             4. Pick the class that fits, and say why. Fix and Summary only are the class's
                level on the trust ladder in python-ci's docs/failure-classes.md:
@@ -101,10 +140,11 @@ jobs:
                - flaky-or-infra: unrelated to the update. Summary only, say to rerun.
                - major-green: MODE is summary. Summary only, say what the tests may not cover.
             5. Fix only in the classes marked Fix, and only when MODE is not summary. Don't
-               touch pyproject.toml, uv.lock, .github/ or renovate.json, and don't pin a
-               dependency back. You can't run the code or the tests, CI runs them on your
+               touch pyproject.toml, uv.lock, .github/, renovate.json or CLAUDE.md, the push is
+               refused if you do, and don't pin a dependency back. You can't run the code or the tests, CI runs them on your
                commit. Commit with a message that says what changed and why, then run
-               `git push` to push to this PR's branch. Never push anywhere else, never merge.
+               `/etc/python-ci/push-fix`, with no argument, to push to this PR's branch. It's
+               the only way to push. Never merge.
             6. Add the label agent:<class> to the PR (gh pr edit --add-label), creating it
                first with gh label create if it doesn't exist. It's how the record of
                each class is counted.
@@ -120,8 +160,8 @@ jobs:
           claude_args: |
             --permission-mode default
             --max-turns ${{ inputs.max-turns }}
-            --allowedTools "Read,Edit,Write,Glob,Grep,WebFetch,Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*)${{ inputs.trigger != 'summary' && ',Bash(git push)' || '' }},Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(gh label create:*),Bash(gh release view:*),Bash(gh release list:*),mcp__github_ci__get_ci_status,mcp__github_ci__get_workflow_run_details,mcp__github_ci__download_job_log"
-            --disallowedTools "Bash(gh pr merge:*),Bash(gh api:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,WebFetch(domain:github.com),WebFetch(domain:redirect.github.com),WebFetch(domain:raw.githubusercontent.com),WebFetch(domain:pypi.org),WebFetch(domain:docs.python.org),WebFetch(domain:docs.astral.sh),WebFetch(domain:docs.pytest.org),WebFetch(domain:numpy.org),WebFetch(domain:pandas.pydata.org),WebFetch(domain:matplotlib.org),WebFetch(domain:pillow.readthedocs.io),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*)${{ inputs.trigger != 'summary' && ',Bash(/etc/python-ci/push-fix)' || '' }},Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(gh label create:*),Bash(gh release view:*),Bash(gh release list:*),mcp__github_ci__get_ci_status,mcp__github_ci__get_workflow_run_details,mcp__github_ci__download_job_log"
+            --disallowedTools "Bash(gh pr merge:*),Bash(gh api:*),Bash(git push:*),Edit(pyproject.toml),Edit(uv.lock),Edit(renovate.json),Edit(CLAUDE.md),Edit(.github/**),Edit(.git/**)"
 
       # Token usage and cost of the run, for the metrics. Only these numbers leave the job:
       # the execution file holds the whole conversation, which a public repo shouldn't publish.

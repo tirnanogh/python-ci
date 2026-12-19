@@ -18,6 +18,7 @@ the shared workflow itself.
 
 The audit's decision step is Python inside `python-ci.yml`, so a project needs nothing but the
 workflow. `tests/test_audit_gate.py` runs it from there: change the rules and their tests together.
+Same for the agent's push script in `fix-pr.yml` and `tests/test_push_fix.py`.
 
 ## Conventions
 

@@ -13,7 +13,7 @@
 | Known vulnerability a PR brings in | The PR fails, unless it has the `accept-vulnerability` label |
 | Known vulnerability already on `main` | A warning on PRs, a failure on `main` and on the Monday build, until it's fixed or ignored with a reason and an end date |
 
-Every change goes through a PR, so the history says what changed, when, and whether a person or the bot merged it.
+Every update goes through a PR, so the history says what changed, when, and whether a person or the bot merged it.
 
 When a Renovate PR is merged, I get an email with the packages and their old and new versions. It's a comment on the PR that mentions me, so it stays in the history too.
 
