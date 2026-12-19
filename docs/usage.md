@@ -93,7 +93,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@6469cf73dbcb4317daa4ccb3af72b88c8e4c5cf2  # v2.0.0
+    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@b6fc416927f78cd03deb51f1577944c46d414d47  # v2.1.0
     # Optional, the default is 3.12 to 3.14
     with:
       python-versions: '["3.13", "3.14"]'
@@ -109,7 +109,7 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@6469cf73dbcb4317daa4ccb3af72b88c8e4c5cf2  # v2.0.0
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@b6fc416927f78cd03deb51f1577944c46d414d47  # v2.1.0
     with:
       trigger: ci-failure
     secrets:
@@ -139,7 +139,7 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@6469cf73dbcb4317daa4ccb3af72b88c8e4c5cf2  # v2.0.0
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@b6fc416927f78cd03deb51f1577944c46d414d47  # v2.1.0
     with:
       trigger: ${{ github.event.label.name == 'major' && 'summary' || 'label' }}
     secrets:
@@ -163,7 +163,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: tirnanogh/python-ci/.github/workflows/notify-merge.yml@<commit sha>  # v2.1.0
+    uses: tirnanogh/python-ci/.github/workflows/notify-merge.yml@b6fc416927f78cd03deb51f1577944c46d414d47  # v2.1.0
 ```
 
 `renovate.json`:
