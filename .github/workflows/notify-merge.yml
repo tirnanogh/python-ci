@@ -1,0 +1,46 @@
+name: Notify merge
+
+# When a Renovate PR is merged, comments what changed and mentions the project's assignees.
+# GitHub sends the comment by email, so there is no mail server or extra secret to set up.
+# Projects call it, and this repo runs it on its own PRs.
+on:
+  workflow_call:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: github.event.pull_request.merged && github.event.pull_request.user.login == 'renovate[bot]'
+    runs-on: ubuntu-latest
+    # Read renovate.json, comment on the PR
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Comment what was merged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          PR: ${{ github.event.pull_request.number }}
+          URL: ${{ github.event.pull_request.html_url }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          MERGED_BY: ${{ github.event.pull_request.merged_by.login }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ', ') }}
+        run: |
+          # The assignees of renovate.json, where Renovate reads them too, or the repo's owner
+          mentions=$(gh api "repos/$GITHUB_REPOSITORY/contents/renovate.json" --jq '.content' |
+            base64 -d | jq -r '.assignees // [] | map("@" + .) | join(" ")')
+          {
+            printf '%s, **%s** was merged into `%s` by %s.\n\n' "${mentions:-@$OWNER}" "$TITLE" "$BASE" "$MERGED_BY"
+            # Renovate's table of versions, everything above the first line of the description
+            # that is only ---. The release notes below it are too long for an email.
+            printf '%s\n' "$BODY" | tr -d '\r' | awk '/^---$/ { exit } { print }'
+            if [ -n "$LABELS" ]; then printf 'Labels: %s\n\n' "$LABELS"; fi
+            printf 'Release notes are in the [PR description](%s).\n' "$URL"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"

@@ -15,6 +15,12 @@
 
 Every change goes through a PR, so the history says what changed, when, and whether a person or the bot merged it.
 
+When a Renovate PR is merged, I get an email with the packages and their old and new versions. It's a comment on the PR that mentions me, so it stays in the history too.
+
+A PR that waits for me is assigned to me, which sends an email too. A major or a Python version is assigned when it opens, an update that merges alone only if its checks fail. Renovate does it on its own. So an assignment means I have something to do, and a merge email is for information.
+
+Each project says who is notified, in the `assignees` of its `renovate.json`. The shared preset names nobody. A project without that line gets no assignment, and its merge emails go to the repo's owner. [Decision 7](decisions/07-auto-merge-policy.md#who-is-told) says how to extend it.
+
 Renovate keeps its PRs rebased on `main`. The agent only runs when a PR's workflows match `main`, a safety check of the Claude Code action, so a PR left behind after a python-ci update would silently get no agent.
 
 The ranges in `pyproject.toml` stay open (`numpy>=2.0`). `uv.lock` only pins my CI. People who use the libraries get whatever their resolver picks within those ranges, so they can always reach a fixed version without waiting for me.
@@ -25,6 +31,7 @@ The ranges in `pyproject.toml` stay open (`numpy>=2.0`). `uv.lock` only pins my 
   - `check`: ruff, pyright and pytest on each Python version (3.12 to 3.14 by default)
   - `audit`: exports exactly what `uv sync` installs, pinned and hashed, and runs pip-audit on it. A project can ignore an advisory that has no fix yet, by ID.
 - [`.github/workflows/fix-pr.yml`](../.github/workflows/fix-pr.yml): the agent, a reusable workflow around the Claude Code GitHub Action, with its guardrails ([decision 8](decisions/08-agent-summarizes-and-fixes.md))
+- [`.github/workflows/notify-merge.yml`](../.github/workflows/notify-merge.yml): the comment on a merged Renovate PR, which GitHub sends by email
 - [`default.json`](../default.json): the Renovate preset with the policy above
 - [`src/update_metrics/`](../src/update_metrics/): the metrics of the README, from the PR history and the agent's usage files, through `gh`. Run it with `uv run python -m update_metrics owner/repo ...`
 - [`docs/failure-classes.md`](failure-classes.md): the classes of broken updates, the probable process and who acts for each, and the trust ladder
@@ -139,11 +146,32 @@ jobs:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
 
+`.github/workflows/notify-merge.yml`, for the email when an update is merged. It mentions the `assignees` of `renovate.json`, or the repo's owner if there are none.
+
+```yaml
+name: Notify merge
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: tirnanogh/python-ci/.github/workflows/notify-merge.yml@<commit sha>  # v2.1.0
+```
+
 `renovate.json`:
 
 ```json
 {
-  "extends": ["github>tirnanogh/python-ci"]
+  "extends": ["github>tirnanogh/python-ci"],
+  "assignees": ["your-github-login"]
 }
 ```
 

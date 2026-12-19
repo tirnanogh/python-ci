@@ -1,7 +1,8 @@
 # python-ci: notes for Claude Code
 
 Shared CI for my Python projects: a reusable workflow (`python-ci.yml`), a Renovate preset
-(`default.json`) and an agent workflow (`fix-pr.yml`). The README is the spec, `docs/` holds
+(`default.json`), an agent workflow (`fix-pr.yml`) and an email on each merged update
+(`notify-merge.yml`). The README is the spec, `docs/` holds
 the policy, the classes of problems and the decisions.
 
 ## Before calling a change done

@@ -1,6 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["local>tirnanogh/python-ci"],
+  "assignees": ["tirnanogh"],
   "packageRules": [
     {
       "description": "This repo only: majors of the actions and tools it pins merge alone once Self-check passes. Projects get them through a python-ci release, which they take by PR.",
