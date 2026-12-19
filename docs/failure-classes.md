@@ -39,6 +39,14 @@ The behavior change class is where contract snapshots would help most (see What'
 
 These classes come from the Python projects here. A repo with services, containers or infrastructure code would have others, like a base image change or a provider API change, with the same split between what the agent fixes and what it only summarizes.
 
+## What real cases will decide
+
+The goal of the ladder is level 3, where the agent fixes a validated class alone and I'm only notified. I don't have the cases yet to write good rules for it, so these stay questions.
+- How many fixes kept as they were are enough for a class to move up?
+- The agent picks the class itself. What confirms it got it right? For typing and lint, CI can, since only pyright or only ruff fails. For the others I don't know yet.
+- What if the fix changes a test? The tests are the proof that the fix works, so it may need a level of its own.
+- Can a major merge without me when its class is trusted? Today the policy says no.
+
 ## Planned, security fixes that aren't clear cut
 
 Not wired yet. A security fix skips the 3-day wait ([decision 7](decisions/07-auto-merge-policy.md)), so nobody has vetted the release when it arrives. A patch that passes CI is clear cut and merges alone. Two cases aren't.

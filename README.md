@@ -2,7 +2,15 @@
 
 [![Self-check](https://github.com/tirnanogh/python-ci/actions/workflows/self-check.yml/badge.svg)](https://github.com/tirnanogh/python-ci/actions/workflows/self-check.yml)
 
-A paved road for dependency updates in my Python projects. Routine updates go in alone, a Claude Code agent summarizes the rest and fixes what it has earned the right to fix, and I decide. Each project opts in with a few lines and keeps its own settings.
+A paved road for dependency updates in my Python projects. The goal is to automate, but not blindly. Routine updates go in alone, a Claude Code agent summarizes the rest and fixes what it has earned the right to fix, and I decide. Each project opts in with a few lines and keeps its own settings.
+
+## What it does
+
+1. **It looks for updates and security fixes.** Renovate proposes new versions once a week, and a security fix right away. Every build also checks the dependencies for known vulnerabilities, and `main` is checked again every Monday.
+2. **CI tests each update.** A patch or minor that passes is merged alone, security fixes included.
+3. **The agent looks at the rest.** On a major or a broken update, it writes a summary on the PR. If the problem is one it's trusted with, it also pushes a fix. Otherwise it explains why and leaves it to me.
+4. **I validate, until trust is earned.** Today every fix from the agent waits for me, and so do the majors. Once I've kept its fixes for a class of problem as they were, many times, that class can merge when CI passes. No class is there yet. That's the last step of the [trust ladder](docs/failure-classes.md#the-trust-ladder).
+5. **I get notified.** An update that waits for me is assigned to me, and a merged one sends me an email with what changed. Each project says [who is told](docs/decisions/07-auto-merge-policy.md#who-is-told).
 
 ## How it started
 
@@ -18,7 +26,7 @@ The point is to spend people's attention where it matters, not to take people ou
 
 | Who | Does | Never does |
 |---|---|---|
-| Renovate | Proposes every update, merges patch, minor and lock refreshes when CI passes | Merge a major, or anything on a red build |
+| Renovate | Proposes every update, merges patch, minor and lock refreshes when CI passes, assigns me the ones that wait | Merge a major, or anything on a red build |
 | CI | Lint, types, tests, known vulnerabilities, on every change, the bot's and the agent's included, and on `main` every Monday | Let a PR bring in a vulnerable version, or leave one on `main`, without a decision written down |
 | The agent | On a broken update or a major, summarizes the cause and the changelog entries that touch my code. Fixes the [classes of problems](docs/failure-classes.md) where it has earned it | Merge, run the new code, touch dependencies or CI config, update expected values |
 | Me | Review majors and every agent fix, starting from its summary, decide which vulnerability to accept and until when, change the policy | Read every patch release, or every changelog in full |
@@ -47,6 +55,7 @@ The shape of the agent is mine. Claude's first version followed one recipe, find
 
 ## What's next
 
+- More rules around the [classes of problems](docs/failure-classes.md#what-real-cases-will-decide). The goal is that once a class is validated, the agent fixes it alone and I'm only notified. I'm not an expert in this domain, and rules written without real cases would be contrived. So I wait for real updates to break, see what the agent does with them, and write the rules from that.
 - Tests for the setup itself.
 - A few weeks of real updates, for the other metrics.
 - A summary and my decision on security fixes that aren't clear cut, a minor or major fix, or one that fails CI.
