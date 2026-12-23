@@ -9,7 +9,7 @@ the policy, the classes of problems and the decisions.
 
 ```sh
 uvx zizmor==1.33.1 --offline .github/workflows
-npx --yes --package renovate@45.39.2 -- renovate-config-validator --strict default.json renovate.json
+npx --yes --package renovate@45.44.5 -- renovate-config-validator --strict default.json renovate.json
 uv run pytest && uv run pyright && uv run ruff check
 ```
 
