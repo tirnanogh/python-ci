@@ -30,7 +30,7 @@ jobs:
         with:
           node-version: 26
       - name: Renovate preset
-        run: npx --yes --package renovate@45.39.2 -- renovate-config-validator --strict default.json renovate.json
+        run: npx --yes --package renovate@45.44.5 -- renovate-config-validator --strict default.json renovate.json
 
   # The shared workflow, run on this repo's own Python package (the update metrics).
   # Tests a change to python-ci.yml here, before projects get it in a release.
