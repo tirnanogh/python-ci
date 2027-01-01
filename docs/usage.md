@@ -96,7 +96,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@534bde6e46bdde4d1acca60298496a4ed6d0488a  # v2.2.0
+    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
     # Optional, the default is 3.12 to 3.15
     with:
       python-versions: '["3.14", "3.15"]'
@@ -112,14 +112,14 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@534bde6e46bdde4d1acca60298496a4ed6d0488a  # v2.2.0
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
     with:
       trigger: ci-failure
     secrets:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
 
-In the same file, for the analysis of a vulnerability on `main`. It comes with the release after v2.2.0. It goes with `agent-decides-no-fix: true` in the `with:` of the `ci` job. The audit then only warns about a vulnerability with no fix, and this job fails the build unless the project is clearly not affected. Never set one without the other, or nothing would fail. It needs `workflow_dispatch` in the triggers above, to run CI on the PR it opens, and "Allow GitHub Actions to create and approve pull requests" in the repo's Actions settings.
+In the same file, for the analysis of a vulnerability on `main`. It goes with `agent-decides-no-fix: true` in the `with:` of the `ci` job. The audit then only warns about a vulnerability with no fix, and this job fails the build unless the project is clearly not affected. Never set one without the other, or nothing would fail. It needs `workflow_dispatch` in the triggers above, to run CI on the PR it opens, and "Allow GitHub Actions to create and approve pull requests" in the repo's Actions settings.
 
 ```yaml
   # The agent, on a vulnerability on main with no fix
@@ -130,7 +130,7 @@ In the same file, for the analysis of a vulnerability on `main`. It comes with t
       contents: write
       pull-requests: write
       actions: write
-    uses: tirnanogh/python-ci/.github/workflows/explain-audit.yml@<sha>  # the release after v2.2.0
+    uses: tirnanogh/python-ci/.github/workflows/explain-audit.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
     secrets:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
@@ -158,7 +158,7 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@534bde6e46bdde4d1acca60298496a4ed6d0488a  # v2.2.0
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
     with:
       trigger: ${{ github.event.label.name == 'major' && 'summary' || 'label' }}
     secrets:
@@ -182,10 +182,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: tirnanogh/python-ci/.github/workflows/notify-merge.yml@534bde6e46bdde4d1acca60298496a4ed6d0488a  # v2.2.0
+    uses: tirnanogh/python-ci/.github/workflows/notify-merge.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
 ```
 
-`.github/workflows/notify-waiting.yml`, for the comment when Renovate assigns a PR to someone. It comes with the release after v2.2.0.
+`.github/workflows/notify-waiting.yml`, for the comment when Renovate assigns a PR to someone.
 
 ```yaml
 name: Notify waiting
@@ -203,7 +203,7 @@ jobs:
       contents: read
       checks: read
       pull-requests: write
-    uses: tirnanogh/python-ci/.github/workflows/notify-waiting.yml@<sha>  # the release after v2.2.0
+    uses: tirnanogh/python-ci/.github/workflows/notify-waiting.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
 ```
 
 `renovate.json`:
