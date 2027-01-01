@@ -112,23 +112,44 @@ def test_missing_report_fails(tmp_path: Path):
     assert subprocess.run([sys.executable, "-c", gate_script()], env=env, capture_output=True).returncode != 0
 
 
+def test_an_ignore_past_its_end_date_does_not_block_prs(tmp_path: Path):
+    ended = ignore("GHSA-aaaa-bbbb-cccc", until="2026-12-01")
+    code, out = run(tmp_path, [PANDAS], base=[PANDAS], pyproject=ended)
+    assert code == 0 and "already on the base branch" in out
+    assert run(tmp_path, [PANDAS], base=[], pyproject=ended)[0] == 1
+
+
+def test_an_ended_ignore_for_something_that_is_gone_only_warns(tmp_path: Path):
+    code, out = run(tmp_path, [CLEAN], pyproject=ignore("GHSA-aaaa-bbbb-cccc", until="2026-12-01"))
+    assert code == 0
+    assert "the vulnerability is gone: remove the entry" in out
+
+
 def test_main_leaves_what_is_to_decide_for_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     left = tmp_path / "unresolved.json"
     monkeypatch.setenv("UNRESOLVED_JSON", str(left))
+    monkeypatch.setenv("AGENT_DECIDES", "true")
     run(tmp_path, [PANDAS], base=[PANDAS])
     run(tmp_path, [PANDAS], pyproject=ignore("GHSA-aaaa-bbbb-cccc"))
     assert not left.exists()
-    run(tmp_path, [PANDAS])
+    code, out = run(tmp_path, [PANDAS, JINJA])
+    assert code == 0 and "::warning" in out
     assert json.loads(left.read_text()) == [
+        {"package": "jinja2", "version": "3.1.2", "id": "PYSEC-2026-1473", "fix_versions": ["3.1.3"], "aliases": ["CVE-2024-22195"]},
         {"package": "pandas", "version": "2.2.0", "id": "GHSA-aaaa-bbbb-cccc", "fix_versions": [], "aliases": []}]
 
 
-def test_main_leaves_only_what_has_no_fix_to_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_the_agent_never_decides_for_a_pr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AGENT_DECIDES", "true")
-    code, out = run(tmp_path, [PANDAS])
-    assert code == 0 and "::warning" in out
-    assert run(tmp_path, [PANDAS, JINJA])[0] == 1
     assert run(tmp_path, [PANDAS], base=[])[0] == 1
+
+
+def test_a_strict_project_fails_as_soon_as_there_is_a_fix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("AGENT_DECIDES", "true")
+    strict = "[tool.python-ci.audit]\nstrict = true\n"
+    assert run(tmp_path, [JINJA], pyproject=strict)[0] == 1
+    assert run(tmp_path, [PANDAS], pyproject=strict)[0] == 0
+    assert run(tmp_path, [CLEAN], pyproject='[tool.python-ci.audit]\nstrict = "yes"\n')[0] == 1
 
 
 def test_an_ignore_that_ended_goes_back_to_the_agent_or_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -136,4 +157,3 @@ def test_an_ignore_that_ended_goes_back_to_the_agent_or_fails(tmp_path: Path, mo
     assert run(tmp_path, [PANDAS], pyproject=ended)[0] == 1
     monkeypatch.setenv("AGENT_DECIDES", "true")
     assert run(tmp_path, [PANDAS], pyproject=ended)[0] == 0
-    assert run(tmp_path, [CLEAN], pyproject=ended)[0] == 1

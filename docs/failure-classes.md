@@ -2,7 +2,7 @@
 
 A dependency update can break the build for very different reasons, and the right move depends on the reason. So the agent first says which class it thinks it's in and why, then follows the process for that class. It only fixes where a fix can't hide a real problem. Everywhere else it gives me a summary and I decide.
 
-The summary is the main output, not the fix. Reading a log, finding the right changelog entries and checking what my code uses is most of the time an update costs me. On every major, even one that passes CI, the agent writes that summary before I look.
+The summary is the main output, not the fix. Reading a log, finding the right changelog entries and checking what my code uses is most of the time an update costs me. On every major, even one that passes CI, the agent writes that summary before I look. It starts with a colour. Green means it found nothing against merging, orange that I should check something first, and red that it shouldn't be merged yet.
 
 ## The trust ladder
 
@@ -39,23 +39,23 @@ The behavior change class is where contract snapshots would help most (see What'
 
 These classes come from the Python projects here. A repo with services, containers or infrastructure code would have others, like a base image change or a provider API change, with the same split between what the agent fixes and what it only summarizes.
 
-## A vulnerability on main with no fix
+## A vulnerability on main
 
 The same class exists without a PR, when an advisory comes out for a version already on `main`. The first real case was CVE-2026-137940 in Pillow, in December 2026. The bug was in a module my projects never use, and the fix was merged but not released.
 
-The agent looks for a path from the project to the vulnerable code, in the project and in its installed dependencies, and for the planned release of the fix. Then it always opens a PR with an ignore entry that ends the day after that release. The title and the first line say what matters most, the worst it can do as far as anyone knows (only a crash for now, or a data leak, or code execution) and when the fix is due. The message links the CVE so I can check it myself, then gives a summary, whether the bug can be reached from my code, the proposed solution and a timeline.
+The agent looks for a path from the project to the vulnerable code, in the project and in its installed dependencies, and for the planned release of the fix. Then a PR proposes an ignore entry that ends the day after that release. When a fixed version exists, the PR does the upgrade instead, or the analysis goes on Renovate's PR if there is one. The title and the first line say what matters most, the worst it can do as far as anyone knows (only a crash for now, or a data leak, or code execution) and when the fix is due. The message links the CVE so I can check it myself, then gives a summary, whether the bug can be reached from my code, the proposed solution and a timeline.
 
 Whether it can be reached is a list of everything the bug needs at the same time, and which of those are true here. For the Pillow one, a crafted TIFF could get in, but it also needed a call to `ImageMath` that my code never makes.
 
 A colour says how far to trust it, in the title and as a label.
 
-| Trust | When | The PR | The build on `main` |
+| Trust | When | A PR that ignores it | The build on `main` |
 |---|---|---|---|
-| 🟢 high | No path found, at least one condition of the bug clearly isn't met, and the agent is highly confident | Ready to merge | Passes, with a warning |
+| 🟢 high | No path found, at least one condition of the bug clearly isn't met, and the agent is highly confident | Ready to merge | Passes, with a warning, for 30 days at most |
 | 🟠 medium | Not sure, or less confident | A draft | Fails |
 | 🔴 low | The project may be affected | A draft, and the entry says the risk is accepted | Fails |
 
-The goal is to give the agent autonomy while a person still owns the decision. A person in a hurry will merge without reading, me included. So only a green PR can be merged in one click. For the others I have to mark the draft ready first, which is a decision I make under my own name. Closing the PR means no, and the build then fails until the fix is in. If the agent gives no answer, the build fails too. And every entry ends, so the question comes back.
+The goal is to give the agent autonomy while a person still owns the decision. A person in a hurry will merge without reading, me included. So an ignore entry the agent isn't sure about is a draft. I have to mark it ready first, which is a decision I make under my own name. An upgrade is never a draft, since merging it only removes the risk and CI tests it. Closing the PR means no, and the build then fails until the fix is in. If the agent gives no answer, the build fails too. And every entry ends, so the question comes back.
 
 The agent stays at level 1 here. It prepares everything, and I decide.
 

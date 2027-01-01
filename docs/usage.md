@@ -11,7 +11,7 @@
 | Indirect dependencies | Audited on every build like the direct ones. Their versions are refreshed in `uv.lock` once a week, merged alone if CI passes. A security fix can't wait for Monday: `uv lock --upgrade-package NAME` |
 | GitHub Actions | Pinned by commit SHA, updated by Renovate like any dependency |
 | Known vulnerability a PR brings in | The PR fails, unless it has the `accept-vulnerability` label |
-| Known vulnerability already on `main` | A warning on PRs, a failure on `main` and on the Monday build, until it's fixed or ignored with a reason and an end date |
+| Known vulnerability already on `main` | A warning on PRs. On `main` and on the Monday build, the agent looks at it and a PR proposes the upgrade, or an ignore entry when there's no fix. The build passes only if the project is clearly not affected. Without the agent, it fails until it's fixed or ignored with a reason and an end date |
 
 Every update goes through a PR, so the history says what changed, when, and whether a person or the bot merged it.
 
@@ -31,7 +31,7 @@ The ranges in `pyproject.toml` stay open (`numpy>=2.0`). `uv.lock` only pins my 
   - `check`: ruff, pyright and pytest on each Python version (3.12 to 3.15 by default)
   - `audit`: exports exactly what `uv sync` installs, pinned and hashed, and runs pip-audit on it. A project can ignore an advisory that has no fix yet, by ID.
 - [`.github/workflows/fix-pr.yml`](../.github/workflows/fix-pr.yml): the agent, a reusable workflow around the Claude Code GitHub Action, with its guardrails ([decision 8](decisions/08-agent-summarizes-and-fixes.md))
-- [`.github/workflows/explain-audit.yml`](../.github/workflows/explain-audit.yml): the agent's analysis of a vulnerability on `main` with no fix, as a PR ready to merge ([decision 4](decisions/04-audit-what-each-build-adds.md))
+- [`.github/workflows/explain-audit.yml`](../.github/workflows/explain-audit.yml): the agent's analysis of a vulnerability on `main`, as a PR with the upgrade or an ignore entry, or as a comment on Renovate's PR ([decision 4](decisions/04-audit-what-each-build-adds.md))
 - [`.github/workflows/notify-merge.yml`](../.github/workflows/notify-merge.yml): the comment on a merged Renovate PR, which GitHub sends by email
 - [`.github/workflows/notify-waiting.yml`](../.github/workflows/notify-waiting.yml): the comment on a Renovate PR that waits for a person
 - [`default.json`](../default.json): the Renovate preset with the policy above
@@ -49,6 +49,10 @@ The audit judges a PR on what it brings in and `main` on what it has ([decision 
 |---|---|
 | A PR brings in a vulnerable version I still want | Add the `accept-vulnerability` label, write why in the PR, re-run the audit |
 | `main` has one with no fixed version | The build passes only if the agent is sure the project isn't affected. Read its PR, then merge it to ignore the vulnerability until its end date, or close it. It's a draft unless the project is clearly not affected |
+| `main` has one with a fixed version | Same rule for the build. The agent's PR has the upgrade in it, or its analysis is a comment on Renovate's security PR when there is one. Merge the upgrade |
+| The agent's PR can't be merged | GitHub holds back CI on a PR opened by a workflow. Click "Approve workflows to run" on it, and merge once it's green |
+| A PR about a vulnerability has waited for more than 30 days | The build fails until it's merged or closed and fixed |
+| An ignore entry has ended | The question comes back on `main`. PRs aren't blocked by it. If the vulnerability is gone, a warning says to remove the entry |
 | `main` has one that doesn't affect the project | An ignore entry in `pyproject.toml`, with a reason and an end date (below) |
 | The fix exists but Renovate hasn't proposed it yet | Tick its box in the Dependency Dashboard issue, under "Pending Status Checks" or "Awaiting Schedule" |
 | Renovate doesn't know the update, or I want it now | `uv lock --upgrade-package NAME`, then a PR of my own |
@@ -60,6 +64,10 @@ The project's settings, all optional:
 [tool.python-ci.audit]
 # A vulnerability already on the base branch, seen in a PR: "warn" (default) or "fail"
 on-existing = "warn"
+
+# For critical code: a vulnerability on main that has a fixed version always fails the build,
+# even when the agent is sure the project isn't affected. Off by default.
+strict = false
 
 # One entry per advisory, by its ID or its CVE. An entry without a reason or an end date is an error.
 [[tool.python-ci.audit.ignore]]
@@ -119,10 +127,10 @@ jobs:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
 
-In the same file, for the analysis of a vulnerability on `main`. It goes with `agent-decides-no-fix: true` in the `with:` of the `ci` job. The audit then only warns about a vulnerability with no fix, and this job fails the build unless the project is clearly not affected. Never set one without the other, or nothing would fail. It needs `workflow_dispatch` in the triggers above, to run CI on the PR it opens, and "Allow GitHub Actions to create and approve pull requests" in the repo's Actions settings.
+In the same file, for the analysis of a vulnerability on `main`. It goes with `agent-decides: true` in the `with:` of the `ci` job. The audit then only warns about a known vulnerability, and this job fails the build unless the project is clearly not affected. Never set one without the other, or nothing would fail. It needs `workflow_dispatch` in the triggers above, because the Claude action refuses to run on a push. After a push, the job starts the same build by hand, and that one gives the answer. It also needs "Allow GitHub Actions to create and approve pull requests" in the repo's Actions settings.
 
 ```yaml
-  # The agent, on a vulnerability on main with no fix
+  # The agent, on a known vulnerability on main
   explain:
     needs: ci
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch }}

@@ -1,18 +1,19 @@
 name: Explain audit (agent)
 
-# When main has a known vulnerability with no fixed version, Claude Code looks at whether the
-# project can reach it, and a PR proposes to ignore it until the planned release of the fix.
-# Merging that PR is the decision. Unless the project is clearly not affected, it's a draft.
+# When main has a known vulnerability, Claude Code looks at whether the project can reach it, and
+# a PR proposes what to do: the upgrade when there's a fixed version, otherwise an ignore entry
+# until the planned release of the fix. When Renovate already has the upgrade, it's a comment there.
+# Merging is the decision. Ignoring something the project may be affected by is a draft.
 # The build passes when the project is clearly not affected, and fails in every other case.
-# The agent only reads. A script without any agent writes the entry and opens the PR.
-# Called from the project's ci.yml, after python-ci.yml with agent-decides-no-fix, in the same run.
+# The agent only reads. A script without any agent writes the change and opens the PR.
+# Called from the project's ci.yml, after python-ci.yml with agent-decides, in the same run.
 on:
   workflow_call:
     inputs:
       max-turns:
         description: Turn limit, so a hard case stops instead of burning tokens
         type: number
-        default: 40
+        default: 60
     secrets:
       claude-code-oauth-token:
         description: From `claude setup-token`, uses a Claude subscription
@@ -34,10 +35,13 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # To start the build by hand after a push
+      actions: write
     outputs:
+      questions: ${{ steps.later.outputs.deferred != 'true' && steps.find.outputs.questions || '' }}
       advisories: ${{ steps.find.outputs.advisories }}
-      branch: ${{ steps.find.outputs.branch }}
       asked: ${{ steps.find.outputs.asked }}
+      deferred: ${{ steps.later.outputs.deferred }}
     steps:
       # A pattern, so a build that failed for another reason finds nothing instead of failing here
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -45,40 +49,147 @@ jobs:
           pattern: audit-unresolved
           path: ${{ runner.temp }}/audit
           merge-multiple: true
+
+      # tests/test_explain_audit.py runs the script from here
       - name: Still to decide
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          file="$RUNNER_TEMP/audit/unresolved.json"
-          if [ ! -f "$file" ]; then echo "The audit left nothing open."; exit 0; fi
+          export UNRESOLVED_JSON="$RUNNER_TEMP/audit/unresolved.json" PRS_JSON="$RUNNER_TEMP/prs.json"
+          if [ ! -f "$UNRESOLVED_JSON" ]; then echo "The audit left nothing open."; exit 0; fi
 
-          # With a fixed version, the answer is the update, and Renovate brings it
-          advisories=$(jq -c '[.[] | select(.fix_versions == [])]' "$file")
-          if [ "$advisories" = "[]" ]; then echo "Every vulnerability has a fixed version: update."; exit 0; fi
+          # This workflow's own PRs, and Renovate's open ones with their comments
+          fields=number,state,headRefName,author,createdAt,body
+          gh pr list --repo "$GITHUB_REPOSITORY" --state all --label audit --limit 200 --json "$fields" > "$RUNNER_TEMP/own.json"
+          gh pr list --repo "$GITHUB_REPOSITORY" --state open --author app/renovate --limit 100 --json "$fields,comments" > "$RUNNER_TEMP/renovate.json"
+          jq -s add "$RUNNER_TEMP/own.json" "$RUNNER_TEMP/renovate.json" > "$PRS_JSON"
+          python3 - <<'FIND'
+          import json
+          import os
+          import re
+          from datetime import date
+          from pathlib import Path
 
-          # One branch per set of advisories, so its name says if the question was already asked.
-          # Closing the PR is an answer too. A merged one is asked again once its end date passes.
-          branch="audit/$(jq -r '[.[].id | ascii_downcase] | sort | join("-") | .[0:150]' <<< "$advisories")"
-          # The answer is the trust label of an open PR, or "refused" for a closed one.
-          asked=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all --json state,labels |
-            jq -r '[.[] | select(.state != "MERGED")] | first
-              | if . == null then ""
-                elif .state == "CLOSED" then "refused"
-                else ([.labels[].name | select(startswith("trust:")) | ltrimstr("trust:")] | first // "unknown") end')
-          if [ -n "$asked" ]; then
-            echo "Already asked in a PR from $branch: $asked"
-            echo "asked=$asked" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          # A PR nobody decides on can't keep the build green for ever
+          MAX_WAIT_DAYS = 30
 
-          echo "advisories=$advisories" >> "$GITHUB_OUTPUT"
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          # From the best answer to the worst. The build passes on "high" only.
+          ORDER = ["high", "medium", "low", "overdue", "refused"]
+          MARK = re.compile(r"<!-- python-ci-audit (\{.*?\}) -->")
+
+
+          def mark_of(text):
+              """What the workflow wrote about its own answer, on the first line of a PR or a comment."""
+
+              match = MARK.match(text or "")
+              return json.loads(match[1]) if match else None
+
+
+          def numbers(version):
+              return tuple(int(n) for n in re.findall(r"\d+", version.split("+")[0]))
+
+
+          def smallest_fix(advisories):
+              """What to ask uv for: the smallest version that fixes all of a package's advisories."""
+
+              needed = []
+              for a in advisories:
+                  newer = [v for v in a["fix_versions"] if numbers(v) > numbers(a["version"])]
+                  if not newer:
+                      return advisories[0]["package"]
+                  needed.append(min(newer, key=numbers))
+              return f"{advisories[0]['package']}=={max(needed, key=numbers)}"
+
+
+          def branch_name(kind, advisories):
+              """Named after the advisories, or after the first and a count when there are many."""
+
+              ids = sorted(a["id"].lower() for a in advisories)
+              name = "-".join(ids) if len(ids) <= 3 else f"{ids[0]}-and-{len(ids) - 1}-more"
+              return f"{'audit-fix' if kind == 'upgrade' else 'audit'}/{name}"
+
+
+          def main():
+              today = date.fromisoformat(os.environ["TODAY"]) if os.environ.get("TODAY") else date.today()
+              advisories = json.loads(Path(os.environ["UNRESOLVED_JSON"]).read_text())
+              prs = json.loads(Path(os.environ["PRS_JSON"]).read_text())
+
+              # Renovate's open security PRs, by the package in their branch name
+              renovate = {}
+              for pr in prs:
+                  branch = re.fullmatch(r"renovate/pypi-(.+)-vulnerability", pr["headRefName"])
+                  if branch and pr["state"] == "OPEN" and pr["author"]["login"] == "app/renovate":
+                      renovate[branch[1]] = pr
+
+              # Every answer given so far. Only what this workflow wrote itself counts.
+              answers = []
+              for pr in prs:
+                  if pr["author"]["login"] == "app/github-actions" and pr["state"] != "MERGED" and (mark := mark_of(pr["body"])):
+                      answers.append({**mark, "pr": pr, "trust": "refused" if pr["state"] == "CLOSED" else mark["trust"]})
+              for pr in renovate.values():
+                  for comment in pr["comments"]:
+                      if comment["author"]["login"] == "github-actions" and (mark := mark_of(comment["body"])):
+                          answers.append({**mark, "pr": pr})
+
+              # A merged PR is no answer: if the vulnerability is back, its entry has ended. And an answer
+              # from before there was a fix doesn't hold once there is one, since the upgrade is better.
+              given, open_questions = [], []
+              for a in advisories:
+                  known = [x for x in answers if a["id"] in x["ids"] and x["fix"] == bool(a["fix_versions"])]
+                  if not known:
+                      open_questions.append(a)
+                      continue
+                  latest = max(known, key=lambda x: x["pr"]["number"])
+                  waited = (today - date.fromisoformat(latest["pr"]["createdAt"][:10])).days
+                  trust = "overdue" if latest["trust"] == "high" and waited > MAX_WAIT_DAYS else latest["trust"]
+                  print(f"{a['package']} {a['id']}: already answered in #{latest['pr']['number']}, {trust}")
+                  given.append(trust)
+
+              # One PR for what can be upgraded, one for what can't, and a comment on each of Renovate's PRs
+              found = {}
+              for a in open_questions:
+                  name = re.sub(r"[-_.]+", "-", a["package"]).lower()
+                  if not a["fix_versions"]:
+                      key = ("ignore", None)
+                  elif name in renovate:
+                      key = ("renovate", renovate[name]["number"])
+                  else:
+                      key = ("upgrade", None)
+                  found.setdefault(key, []).append(a)
+              questions = []
+              for (kind, pr), group in found.items():
+                  packages = {a["package"]: [x for x in group if x["package"] == a["package"]] for a in group}
+                  questions.append({"kind": kind, "pr": pr, "branch": branch_name(kind, group), "advisories": group,
+                                    "upgrade": [smallest_fix(x) for x in packages.values()] if kind == "upgrade" else []})
+
+              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                  if given:
+                      f.write(f"asked={max(given, key=ORDER.index)}\n")
+                  if questions:
+                      f.write(f"questions={json.dumps(questions)}\nadvisories={json.dumps(open_questions)}\n")
+
+
+          main()
+          FIND
+
+      # The Claude action refuses to run on a push, so the same build is started by hand
+      - name: After a push, look in a build of its own
+        id: later
+        if: github.event_name == 'push' && steps.find.outputs.questions != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The caller's file, such as owner/repo/.github/workflows/ci.yml@refs/heads/main
+          CALLER: ${{ github.workflow_ref }}
+        run: |
+          file=${CALLER%@*}
+          gh workflow run "${file##*/}" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+          echo "deferred=true" >> "$GITHUB_OUTPUT"
 
   # Reads text written by strangers, so its token can't write anything
   explain:
     needs: find
-    if: needs.find.outputs.advisories != ''
+    if: needs.find.outputs.questions != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -120,10 +231,12 @@ jobs:
             REPO: ${{ github.repository }}
             ADVISORIES: ${{ needs.find.outputs.advisories }}
 
-            The audit found these known vulnerabilities on the main branch, with no fixed
-            version published. For each one, work out whether this repo can reach the
-            vulnerable code. A person decides from your answer, so evidence matters more than
-            the verdict.
+            The audit found these known vulnerabilities on the main branch. fix_versions lists
+            the versions with the fix, and it's empty when none is published. For each one, work
+            out whether this repo can reach the vulnerable code. A person decides from your
+            answer, so evidence matters more than the verdict. When there are many for one
+            package, search for its modules together, but still answer for each one. Over 15,
+            answer only for the 15 that could do the most harm here. The others count as unsure.
 
             1. Read the advisory (https://github.com/advisories/<GHSA id>, or the links in it)
                and name the exact module, function and input that trigger the problem.
@@ -131,7 +244,8 @@ jobs:
             3. Search installed-packages/ too, the unpacked dependencies. Another dependency
                can call the vulnerable code for this repo, and the package can call it itself
                from a function this repo uses. uv.lock says who brings the package in.
-            4. Look for the fix upstream: the PR or commit the advisory links to, whether it's
+            4. When fix_versions isn't empty, read the release notes up to the fixed version, and
+               look for a change that touches what this repo uses. Otherwise look for the fix upstream: the PR or commit the advisory links to, whether it's
                merged, its milestone (gh pr view <n> --repo <owner/repo> --json
                state,mergedAt,milestone), and the project's published release schedule.
             5. Answer with one entry per advisory:
@@ -150,7 +264,8 @@ jobs:
                - evidence: a list, one short item per search, with where you looked and what you
                  found, with file:line.
                - not_checked: a list, one short item per thing your search can miss.
-               - upstream: where the fix stands, in one or two sentences, with links.
+               - upstream: where the fix stands, in one or two sentences, with links. With a
+                 fixed version, what else the upgrade changes for this repo, or that you found nothing.
                - published: the date the advisory was published, YYYY-MM-DD, or empty.
                - fix_merged: the date the fix was merged upstream, YYYY-MM-DD, or empty.
                - planned_release: the date the release with the fix is planned for, YYYY-MM-DD,
@@ -183,7 +298,7 @@ jobs:
           jq --arg repo "$GITHUB_REPOSITORY" --arg run "$GITHUB_RUN_ID" --arg date "$(date -u +%FT%TZ)" '
             [.[] | select(.type == "result")] | last | {
               date: $date, repo: $repo, pr: null, run: $run, trigger: "audit",
-              classes: "agent:vulnerability-no-fix", is_error, num_turns, duration_ms, total_cost_usd,
+              classes: "agent:vulnerability-on-main", is_error, num_turns, duration_ms, total_cost_usd,
               input_tokens: .usage.input_tokens, output_tokens: .usage.output_tokens,
               cache_creation_input_tokens: .usage.cache_creation_input_tokens,
               cache_read_input_tokens: .usage.cache_read_input_tokens,
@@ -210,25 +325,21 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      # To start CI on the PR's branch
-      actions: write
     outputs:
-      trust: ${{ steps.entries.outputs.trust }}
+      trust: ${{ steps.open.outputs.trust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          # No dependency cache, see decision 10
+          enable-cache: false
 
-      # tests/test_explain_audit.py runs it from here
-      - name: Write the ignore entries
-        id: entries
-        env:
-          ADVISORIES: ${{ needs.find.outputs.advisories }}
-          ANALYSIS: ${{ needs.explain.outputs.analysis }}
-          OWNER: ${{ github.repository_owner }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # Writes the change and the message for one question. tests/test_explain_audit.py runs it from here.
+      - name: The script that writes the change
         run: |
-          python3 - <<'PY'
+          cat > "$RUNNER_TEMP/propose.py" <<'PROPOSE'
           import json
           import os
           import re
@@ -239,19 +350,24 @@ jobs:
           HEADER = "[[tool.python-ci.audit.ignore]]"
           NO_DATE_DAYS = 30
           MAX_DAYS = 100
+          # Same number as in the find job
+          MAX_WAIT_DAYS = 30
 
           # From most to least trusted. The PR may be merged without being read, so only "high" is
           # ready to merge. The others are drafts: marking one ready is the person's own act.
           TRUST = {
               "high": {"mark": "🟢", "verdict": "Not affected", "reason": "",
                        "impact": "Impact here: low, it should not be exploitable from this code.",
-                       "solution": "Ignore it", "ask": "The build still passes. Merge this to ignore it until the date below."},
+                       "solution": "Ignore it", "ask": "The build still passes. Merge this to ignore it until the date below.",
+                       "upgrade": "The build still passes, so this can wait a little."},
               "medium": {"mark": "🟠", "verdict": "Not sure", "reason": "Not sure we are safe, accepted: ",
                          "impact": "Impact here: not known, it could be exploitable.",
-                         "solution": "Accept the doubt", "ask": "I'm not sure this project is safe from it, so this is a draft. The build fails until you decide. Read it, then mark it ready if you accept the doubt."},
+                         "solution": "Accept the doubt", "ask": "I'm not sure this project is safe from it, so this is a draft. The build fails until you decide. Read it, then mark it ready if you accept the doubt.",
+                         "upgrade": "I'm not sure this project is safe from it, so the build fails until the upgrade is merged."},
               "low": {"mark": "🔴", "verdict": "May be affected", "reason": "May be affected, risk accepted: ",
                       "impact": "Impact here: real, it may be exploitable from this code.",
-                      "solution": "Accept the risk", "ask": "This project may be affected, so this is a draft. The build fails until you decide. Read it, then mark it ready only if you accept the risk."},
+                      "solution": "Accept the risk", "ask": "This project may be affected, so this is a draft. The build fails until you decide. Read it, then mark it ready only if you accept the risk.",
+                      "upgrade": "This project may be affected, so the build fails until the upgrade is merged."},
           }
 
           # The worst known so far, since an advisory can get worse later. Short for the title and in full for the first line
@@ -263,6 +379,8 @@ jobs:
               "unclear": ("effect unclear", "What it can do at worst isn't clear."),
           }
 
+          WORST_LAST = ["crash", "unclear", "data-leak", "data-change", "code-execution"]
+
           REACH = {"not-reachable": "No path found.", "reachable": "Yes, a path was found.", "unsure": "Not sure."}
           MET = {"yes": "Yes", "no": "**No**", "possible": "Possible"}
 
@@ -271,9 +389,12 @@ jobs:
                        "reason": "the agent gave no answer", "conditions": [], "evidence": ["Nothing."], "not_checked": ["Everything."]}
 
 
-          def fix_status(answer):
+          def fix_status(advisory, answer):
               """Where the fix stands, short for the title and in full for the first line."""
 
+              if advisory["fix_versions"]:
+                  versions = ", ".join(advisory["fix_versions"])
+                  return f"fixed in {versions}", f"The fix is out, in {versions}."
               version = "".join(re.findall(r"[0-9A-Za-z.]", str(answer["fix_version"])))[:20]
               release = as_date(answer["planned_release"])
               merged = as_date(answer["fix_merged"])
@@ -342,7 +463,8 @@ jobs:
 
 
           def with_entry(pyproject, ids, entry):
-              """pyproject.toml with the entry added, in place of an older one for the same advisory."""
+              """pyproject.toml with the entry added, in place of an older one for the same advisory.
+              With no entry, the older one is only removed."""
 
               lines = pyproject.rstrip("\n").split("\n")
               starts = [i for i, line in enumerate(lines) if line.strip() == HEADER]
@@ -352,49 +474,81 @@ jobs:
                   while end < len(lines) and re.match(r"\s*(id|reason|until)\s*=", lines[end]):
                       end += 1
                   if tomllib.loads("\n".join(lines[start + 1:end])).get("id") in ids:
-                      return "\n".join([*lines[:start], *entry, *lines[end:]]) + "\n"
-              return "\n".join([*lines, "", *entry]) + "\n"
+                      # Without an entry to put back, the blank line before the old one goes too
+                      if not entry and start and not lines[start - 1].strip():
+                          start -= 1
+                      return "\n".join([*lines[:start], *entry, *lines[end:]]).rstrip("\n") + "\n"
+              return "\n".join([*lines, "", *entry]) + "\n" if entry else pyproject
+
+
+          def locked(packages):
+              """The versions uv.lock has now, such as "pillow to 13.1.0"."""
+
+              lock = tomllib.loads(Path("uv.lock").read_text())
+              return ", ".join(f"{p['name']} to {p['version']}" for p in lock["package"] if p["name"] in packages)
+
+
+          def still_there(path):
+              """The ids the audit still finds after the upgrade."""
+
+              report = json.loads(Path(path).read_text())
+              return {i for d in report["dependencies"] for v in d.get("vulns", []) for i in (v["id"], *v.get("aliases", []))}
 
 
           def main():
               today = date.fromisoformat(os.environ["TODAY"]) if os.environ.get("TODAY") else date.today()
-              out = Path(os.environ["RUNNER_TEMP"])
-              advisories = json.loads(os.environ["ADVISORIES"])
+              out = Path(os.environ["OUT"])
+              question = json.loads(os.environ["QUESTION"])
+              kind, advisories = question["kind"], question["advisories"]
               analysis = json.loads(os.environ.get("ANALYSIS") or "{}")
               found = {a["id"]: a for a in analysis.get("advisories", [])}
               path = Path("pyproject.toml")
               pyproject = path.read_text()
 
-              sections, titles, worst = [], [], "high"
+              # What the upgrade really fixed, from an audit of the new lock file and not from the agent
+              left = still_there(out / "after.json") if kind == "upgrade" else set()
+
+              sections, ignored, upgraded, effects, worst, draft = [], [], [], [], "high", False
               for advisory in advisories:
                   name = f"{advisory['package']} {advisory['version']}, {advisory['id']}"
-                  answer = found.get(advisory["id"])
-
-                  # The links come from the audit's ids, so they're there whatever the agent says
-                  section = [f"### {name}", "", f"**Check it yourself:** {links(advisory)}", ""]
-                  answer = answer or NO_ANSWER
+                  answer = found.get(advisory["id"]) or NO_ANSWER
                   trust = trust_in(answer)
                   worst = max(worst, trust, key=list(TRUST).index)
-                  until, rule = end_date(answer["planned_release"], today)
-
-                  # The entry says what is accepted, so the file is honest once the PR is forgotten
-                  reason = TRUST[trust]["reason"] + " ".join(str(answer["reason"]).split())[:300]
-                  entry = [HEADER, f"id = {json.dumps(advisory['id'])}",
-                           f"reason = {json.dumps(reason, ensure_ascii=False)}", f"until = {until}"]
-                  pyproject = with_entry(pyproject, {advisory["id"], *advisory["aliases"]}, entry)
-                  effect, fix = EFFECTS[answer["effect"]], fix_status(answer)
-                  titles.append(f"{advisory['package']} {advisory['id']}, {effect[0]}, {fix[0]}")
-                  solution = f"{TRUST[trust]['solution']} until {until} ({rule}). After that it's looked at again if the fix isn't in."
-
-                  # Facts from the agent, then what follows from the rules
+                  effect, fix = EFFECTS[answer["effect"]], fix_status(advisory, answer)
+                  ids = {advisory["id"], *advisory["aliases"]}
                   steps = [
                       (as_date(answer["published"]), "advisory published"),
                       (as_date(answer["fix_merged"]), "fix merged upstream"),
                       (today, "found by the audit"),
-                      (as_date(answer["planned_release"]), "planned release of the fix"),
-                      (until, "the ignore entry ends"),
                   ]
-                  section += [
+
+                  # The upgrade fixes it, here or in Renovate's PR, so an older ignore entry has no use left
+                  if kind == "renovate" or (kind == "upgrade" and not ids & left):
+                      pyproject = with_entry(pyproject, ids, [])
+                      upgraded.append(advisory)
+                      effects.append(answer["effect"])
+                      solution = "Merge the upgrade in this PR. CI says if it breaks something."
+
+                  # Otherwise an entry, which says what is accepted, so the file is honest once the PR is forgotten
+                  else:
+                      until, rule = end_date("" if advisory["fix_versions"] else answer["planned_release"], today)
+                      reason = TRUST[trust]["reason"] + " ".join(str(answer["reason"]).split())[:300]
+                      pyproject = with_entry(pyproject, ids, [
+                          HEADER, f"id = {json.dumps(advisory['id'])}",
+                          f"reason = {json.dumps(reason, ensure_ascii=False)}", f"until = {until}"])
+                      ignored.append(f"{advisory['package']} {advisory['id']}, {effect[0]}, {fix[0]}")
+                      draft = draft or trust != "high"
+                      solution = f"{TRUST[trust]['solution']} until {until} ({rule}). After that it's looked at again if the fix isn't in."
+                      if advisory["fix_versions"]:
+                          solution = f"The upgrade could not be done automatically. {solution}"
+                      else:
+                          steps.append((as_date(answer["planned_release"]), "planned release of the fix"))
+                      steps.append((until, "the ignore entry ends"))
+
+                  # Facts from the agent, then what follows from the rules.
+                  # The links come from the audit's ids, so they're there whatever the agent says.
+                  sections.append("\n".join([
+                      f"### {name}", "", f"**Check it yourself:** {links(advisory)}", "",
                       f"{TRUST[trust]['mark']} **{TRUST[trust]['verdict']}. {TRUST[trust]['impact']}** {effect[1]} {fix[1]}",
                       "",
                       f"**Summary:** {text(answer['impact'])} {text(answer['why'])}",
@@ -426,66 +580,122 @@ jobs:
                       *[f"- {text(item)}" for item in answer["not_checked"]],
                       "",
                       "</details>",
-                  ]
-                  sections.append("\n".join(section))
+                  ]))
 
               # The result must still be valid TOML, or nothing is proposed
               tomllib.loads(pyproject)
-              path.write_text(pyproject)
+              if kind != "renovate":
+                  path.write_text(pyproject)
+
+              look = TRUST[worst]
+              parts = list(ignored)
+              if upgraded and kind == "upgrade":
+                  effect = max(effects, key=WORST_LAST.index)
+                  effect = EFFECTS[effect][0] if effect in ("crash", "unclear") else f"at worst {EFFECTS[effect][0]}"
+                  what = ", ".join(a["id"] for a in upgraded) if len(upgraded) <= 2 else f"{len(upgraded)} vulnerabilities"
+                  parts.insert(0, f"upgrade {locked({a['package'] for a in upgraded})} for {what}, {effect}")
+              title = f"{look['mark']} {look['verdict']}: {' + '.join(parts)}"
 
               config = json.loads(Path("renovate.json").read_text()) if Path("renovate.json").exists() else {}
               people = config.get("assignees") or [os.environ["OWNER"]]
               mentions = " ".join(f"@{person}" for person in people)
-              look = TRUST[worst]
-              title = f"{look['mark']} {look['verdict']}: {' + '.join(titles)}"
-              intro = f"{mentions}, the audit found a known vulnerability with no fixed version. {look['ask']} Close this to say no, and the build fails until the fix is in."
+              count = "a known vulnerability" if len(advisories) == 1 else f"{len(advisories)} known vulnerabilities"
+              wait = f" If this still waits after {MAX_WAIT_DAYS} days, the build fails." if worst == "high" else ""
+              if kind == "renovate":
+                  intro = f"{mentions}, the audit found {count} on `main`, and this PR has the fix. {look['upgrade']}{wait}"
+              else:
+                  ask = look["ask"] if ignored else look["upgrade"]
+                  intro = (f"{mentions}, the audit found {count} on `main`. {ask}{wait} Close this to say no, and the build fails until the fix is in.\n\n"
+                           "**Before you merge:** GitHub holds back CI on a PR opened by a workflow. Click \"Approve workflows to run\" below, and merge once it's green.")
               footer = f"Written by the agent from a text search, nothing was run. [The run]({os.environ['RUN_URL']})."
-              (out / "body.md").write_text("\n\n".join([intro, *sections, footer]) + "\n")
+
+              # The first line is how the next build knows what was answered. GitHub cuts nothing, it refuses
+              # a text over 65536 characters, so a very long one loses its end.
+              mark = json.dumps({"trust": worst, "fix": kind != "ignore", "ids": [a["id"] for a in advisories]})
+              body = "\n\n".join([f"<!-- python-ci-audit {mark} -->\n{intro}", *sections])
+              if len(body) > 60000:
+                  body = body[:60000] + "\n\nToo long for GitHub, the rest was cut."
+              (out / "body.md").write_text(f"{body}\n\n{footer}\n")
               (out / "title.txt").write_text(title[:250])
               (out / "assignees.txt").write_text(",".join(people))
               (out / "trust.txt").write_text(worst)
+              (out / "draft.txt").write_text("true" if draft else "false")
 
 
           main()
-          PY
-          echo "trust=$(cat "$RUNNER_TEMP/trust.txt")" >> "$GITHUB_OUTPUT"
+          PROPOSE
 
-      - name: Open the PR
+      - name: Open the PRs
+        id: open
         env:
           GH_TOKEN: ${{ github.token }}
+          QUESTIONS: ${{ needs.find.outputs.questions }}
+          ANALYSIS: ${{ needs.explain.outputs.analysis }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           BASE: ${{ github.event.repository.default_branch }}
-          BRANCH: ${{ needs.find.outputs.branch }}
-          # The caller's file, such as owner/repo/.github/workflows/ci.yml@refs/heads/main
-          CALLER: ${{ github.workflow_ref }}
         run: |
-          title=$(cat "$RUNNER_TEMP/title.txt")
-          assignees=$(cat "$RUNNER_TEMP/assignees.txt")
-          trust=$(cat "$RUNNER_TEMP/trust.txt")
-
-          # The colour shows in the list of PRs, and only full trust is ready to merge
-          draft=(--draft)
-          case "$trust" in
-            high) color=0E8A16; draft=() ;;
-            medium) color=FBCA04 ;;
-            *) color=B60205 ;;
-          esac
-          gh label create "trust:$trust" --repo "$GITHUB_REPOSITORY" --color "$color" --description "How sure the agent is that merging is safe" --force
-          gh label create audit --repo "$GITHUB_REPOSITORY" --color C5DEF5 --description "A known vulnerability to decide on" --force
-
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$BRANCH"
-          git commit -m "$title" -- pyproject.toml
           gh auth setup-git
-          # Forced, because the branch of an entry that ended may still be there
-          git push --force origin "HEAD:refs/heads/$BRANCH"
-          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$title" \
-            --body-file "$RUNNER_TEMP/body.md" --label "audit,trust:$trust" --assignee "$assignees" "${draft[@]}"
+          start=$(git rev-parse HEAD)
+          answers=()
 
-          # GitHub holds back CI on a PR opened with this token, but lets it start a workflow by
-          # hand. The checks land on the same commit, so the PR has them.
-          file=${CALLER%@*}
-          gh workflow run "${file##*/}" --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          for i in $(jq 'keys[]' <<< "$QUESTIONS"); do
+            export QUESTION OUT="$RUNNER_TEMP/question-$i"
+            QUESTION=$(jq -c ".[$i]" <<< "$QUESTIONS")
+            kind=$(jq -r .kind <<< "$QUESTION")
+            branch=$(jq -r .branch <<< "$QUESTION")
+            mkdir "$OUT"
+            git switch --quiet --force -C "$branch" "$start"
+
+            # The smallest version with the fix, and only that package. Nothing is built, since
+            # building a package runs its code. Then the audit says if the vulnerability is gone.
+            if [ "$kind" = upgrade ]; then
+              wanted=()
+              while read -r spec; do wanted+=(--upgrade-package "$spec"); done < <(jq -r '.upgrade[]' <<< "$QUESTION")
+              uv lock --no-build "${wanted[@]}" || echo "::warning title=Audit::uv could not do the upgrade"
+              uv export --frozen --format requirements-txt --no-emit-project --quiet > "$OUT/after.txt"
+              uvx pip-audit==2.10.1 -r "$OUT/after.txt" --disable-pip --progress-spinner off \
+                --format json --output "$OUT/after.json" || true
+            fi
+
+            python3 "$RUNNER_TEMP/propose.py"
+            trust=$(cat "$OUT/trust.txt")
+            answers+=("$trust")
+
+            # Renovate has the upgrade already, so the analysis goes there
+            if [ "$kind" = renovate ]; then
+              gh pr comment "$(jq -r .pr <<< "$QUESTION")" --repo "$GITHUB_REPOSITORY" --body-file "$OUT/body.md"
+              continue
+            fi
+
+            # The colour shows in the list of PRs, and accepting a doubt starts as a draft
+            case "$trust" in
+              high) color=0E8A16 ;;
+              medium) color=FBCA04 ;;
+              *) color=B60205 ;;
+            esac
+            draft=()
+            if [ "$(cat "$OUT/draft.txt")" = true ]; then draft=(--draft); fi
+            gh label create "trust:$trust" --repo "$GITHUB_REPOSITORY" --color "$color" --description "How sure the agent is that the project is safe" --force
+            gh label create audit --repo "$GITHUB_REPOSITORY" --color C5DEF5 --description "A known vulnerability to decide on" --force
+
+            title=$(cat "$OUT/title.txt")
+            files=(pyproject.toml)
+            if [ "$kind" = upgrade ]; then files+=(uv.lock); fi
+            git commit --quiet -m "$title" -- "${files[@]}"
+            # Forced, because the branch of an entry that ended may still be there
+            git push --force origin "HEAD:refs/heads/$branch"
+            gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$branch" --title "$title" \
+              --body-file "$OUT/body.md" --label "audit,trust:$trust" --assignee "$(cat "$OUT/assignees.txt")" "${draft[@]}"
+          done
+
+          # The worst answer decides for the build
+          for trust in high medium low; do
+            if [[ " ${answers[*]} " == *" $trust "* ]]; then worst=$trust; fi
+          done
+          echo "trust=$worst" >> "$GITHUB_OUTPUT"
 
   # Passes only on a clear answer, so a run that broke or an agent that gave up fails the build
   verdict:
@@ -500,12 +710,28 @@ jobs:
           FIND: ${{ needs.find.result }}
           ADVISORIES: ${{ needs.find.outputs.advisories }}
           ASKED: ${{ needs.find.outputs.asked }}
+          DEFERRED: ${{ needs.find.outputs.deferred }}
           TRUST: ${{ needs.propose.outputs.trust }}
         run: |
-          if [ "$FIND" = success ] && [ -z "$ADVISORIES$ASKED" ]; then echo "Nothing to decide."; exit 0; fi
-          case "${ASKED:-$TRUST}" in
-            high) echo "::warning title=Audit::Known vulnerability with no fix, this project should not be affected. A PR waits for your decision." ;;
-            refused) echo "::error title=Audit::You closed the PR that ignored this vulnerability, and there is no fix yet."; exit 1 ;;
-            medium|low) echo "::error title=Audit::Known vulnerability with no fix, and this project may be affected. Decide in the draft PR."; exit 1 ;;
-            *) echo "::error title=Audit::Known vulnerability with no fix, and no answer from the agent. See the jobs before this one."; exit 1 ;;
-          esac
+          if [ "$FIND" != success ]; then echo "::error title=Audit::Could not find out what is left to decide. See the jobs before this one."; exit 1; fi
+          if [ -z "$ADVISORIES$ASKED" ]; then echo "Nothing to decide."; exit 0; fi
+
+          # What earlier PRs answered, and what this build found
+          answers=()
+          if [ -n "$ASKED" ]; then answers+=("$ASKED"); fi
+          if [ -n "$ADVISORIES" ]; then
+            if [ "$DEFERRED" = true ]; then answers+=(later); else answers+=("${TRUST:-none}"); fi
+          fi
+
+          failed=0
+          for answer in "${answers[@]}"; do
+            case "$answer" in
+              high) echo "::warning title=Audit::Known vulnerability, this project should not be affected. A PR waits for your decision." ;;
+              later) echo "::warning title=Audit::Known vulnerability nobody has looked at yet. The agent does it in a build of its own, started now." ;;
+              overdue) echo "::error title=Audit::A PR about a known vulnerability has waited for more than 30 days. Merge it or close it."; failed=1 ;;
+              refused) echo "::error title=Audit::You closed the PR about this vulnerability, and it's still there."; failed=1 ;;
+              medium|low) echo "::error title=Audit::Known vulnerability, and this project may be affected. Decide in the PR."; failed=1 ;;
+              *) echo "::error title=Audit::Known vulnerability, and no answer from the agent. See the jobs before this one."; failed=1 ;;
+            esac
+          done
+          exit "$failed"
