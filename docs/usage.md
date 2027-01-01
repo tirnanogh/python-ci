@@ -104,7 +104,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
+    uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@4318365a5e04c0fe2e98eba3538286664a2de67f  # v3.0.0
     # Optional, the default is 3.12 to 3.15
     with:
       python-versions: '["3.14", "3.15"]'
@@ -120,7 +120,7 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@4318365a5e04c0fe2e98eba3538286664a2de67f  # v3.0.0
     with:
       trigger: ci-failure
     secrets:
@@ -138,7 +138,7 @@ In the same file, for the analysis of a vulnerability on `main`. It goes with `a
       contents: write
       pull-requests: write
       actions: write
-    uses: tirnanogh/python-ci/.github/workflows/explain-audit.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
+    uses: tirnanogh/python-ci/.github/workflows/explain-audit.yml@4318365a5e04c0fe2e98eba3538286664a2de67f  # v3.0.0
     secrets:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
@@ -166,7 +166,7 @@ jobs:
       pull-requests: write
       actions: read
       id-token: write
-    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
+    uses: tirnanogh/python-ci/.github/workflows/fix-pr.yml@4318365a5e04c0fe2e98eba3538286664a2de67f  # v3.0.0
     with:
       trigger: ${{ github.event.label.name == 'major' && 'summary' || 'label' }}
     secrets:
@@ -190,7 +190,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: tirnanogh/python-ci/.github/workflows/notify-merge.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
+    uses: tirnanogh/python-ci/.github/workflows/notify-merge.yml@4318365a5e04c0fe2e98eba3538286664a2de67f  # v3.0.0
 ```
 
 `.github/workflows/notify-waiting.yml`, for the comment when Renovate assigns a PR to someone.
@@ -211,7 +211,7 @@ jobs:
       contents: read
       checks: read
       pull-requests: write
-    uses: tirnanogh/python-ci/.github/workflows/notify-waiting.yml@71610693584137e97d209e9c60588b2c008f6355  # v2.3.0
+    uses: tirnanogh/python-ci/.github/workflows/notify-waiting.yml@4318365a5e04c0fe2e98eba3538286664a2de67f  # v3.0.0
 ```
 
 `renovate.json`:
