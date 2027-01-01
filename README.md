@@ -4,11 +4,26 @@
 
 A paved road for dependency updates in my Python projects. The goal is to automate, but not blindly. Routine updates go in alone, a Claude Code agent summarizes the rest and fixes what it has earned the right to fix, and I decide. Each project opts in with a few lines and keeps its own settings.
 
+> ### 👉 [See a real PR from the agent](https://github.com/tirnanogh/clusterdiff/pull/15)
+>
+> On 1 January 2027, my image comparison project had a known vulnerability in Pillow, and no fixed version was out yet. The agent looked at whether my code could reach it, and opened this PR.
+>
+> **🟢 Not affected: pillow CVE-2026-137940, only a crash for now, fix due 2027-01-02**
+>
+> | Needed for the bug, all at once | Here |
+> |---|---|
+> | Pillow 13.0.0 or earlier is installed | Yes |
+> | Code calls `PIL.ImageMath` divide or modulo | **No** |
+> | The images are in mode I, with one exact pair of values | **No** |
+> | Someone else controls the image file | Possible |
+>
+> The PR also has the links to check it myself, where the agent searched, what it didn't check, and an end date, so the question comes back. It took the agent 21 seconds, and merging it was my decision.
+
 ## What it does
 
 1. **It looks for updates and security fixes.** Renovate proposes new versions once a week, and a security fix right away. Every build also checks the dependencies for known vulnerabilities, and `main` is checked again every Monday.
 2. **CI tests each update.** A patch or minor that passes is merged alone, security fixes included.
-3. **The agent looks at the rest.** On a major or a broken update, it writes a summary on the PR. If the problem is one it's trusted with, it also pushes a fix. Otherwise it explains why and leaves it to me.
+3. **The agent looks at the rest.** On a major or a broken update, it writes a summary on the PR, with a colour, what changed upstream and whether it touches my code. If the problem is one it's trusted with, it also pushes a fix. Otherwise it explains why and leaves it to me. When `main` has a known vulnerability, it checks whether my code can reach it, and a PR proposes the upgrade, or an ignore entry with an end date when there's no fix yet.
 4. **I validate, until trust is earned.** Today every fix from the agent waits for me, and so do the majors. Once I've kept its fixes for a class of problem as they were, many times, that class can merge when CI passes. No class is there yet. That's the last step of the [trust ladder](docs/failure-classes.md#the-trust-ladder).
 5. **I get notified.** An update that waits for me is assigned to me, and a merged one sends me an email with what changed. Each project says [who is told](docs/decisions/07-auto-merge-policy.md#who-is-told).
 
@@ -27,8 +42,8 @@ The point is to spend people's attention where it matters, not to take people ou
 | Who | Does | Never does |
 |---|---|---|
 | Renovate | Proposes every update, merges patch, minor and lock refreshes when CI passes, assigns me the ones that wait | Merge a major, or anything on a red build |
-| CI | Lint, types, tests, known vulnerabilities, on every change, the bot's and the agent's included, and on `main` every Monday | Let a PR bring in a vulnerable version, or leave one on `main`, without a decision written down |
-| The agent | On a broken update or a major, summarizes the cause and the changelog entries that touch my code. Fixes the [classes of problems](docs/failure-classes.md) where it has earned it | Merge, run the new code, touch dependencies or CI config, update expected values |
+| CI | Lint, types, tests, known vulnerabilities, on every change, the bot's and the agent's included, and on `main` every Monday | Let a PR bring in a vulnerable version, or leave one on `main`, without a decision written down or the agent's clear answer and a PR that waits for me, 30 days at most |
+| The agent | On a broken update or a major, summarizes the cause and the changelog entries that touch my code. On a vulnerability on `main`, says if my code can reach it. Fixes the [classes of problems](docs/failure-classes.md) where it has earned it | Merge, run the new code, touch dependencies or CI config, update expected values |
 | Me | Review majors and every agent fix, starting from its summary, decide which vulnerability to accept and until when, change the policy | Read every patch release, or every changelog in full |
 
 ## What I measure
