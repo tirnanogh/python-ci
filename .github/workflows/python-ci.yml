@@ -10,6 +10,10 @@ on:
         description: JSON list of the Python versions to test on
         type: string
         default: '["3.12", "3.13", "3.14", "3.15"]'
+      agent-decides-no-fix:
+        description: On main, only warn about a vulnerability with no fixed version, because explain-audit.yml runs next and fails the build unless the project is clearly safe. Without that job, nothing would fail.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -98,8 +102,9 @@ jobs:
         env:
           ACCEPTED: ${{ steps.accept.outputs.accepted }}
           IS_PR: ${{ github.event_name == 'pull_request' }}
+          AGENT_DECIDES: ${{ inputs.agent-decides-no-fix }}
         run: |
-          export HEAD_JSON="$RUNNER_TEMP/head.json"
+          export HEAD_JSON="$RUNNER_TEMP/head.json" UNRESOLVED_JSON="$RUNNER_TEMP/unresolved.json"
           if [ "$IS_PR" = true ]; then export BASE_JSON="$RUNNER_TEMP/base.json"; fi
           python3 - <<'PY'
           import json
@@ -123,6 +128,7 @@ jobs:
                       found[(dep["name"], vuln["id"])] = {
                           "package": dep["name"], "version": dep["version"], "id": vuln["id"],
                           "aliases": set(vuln.get("aliases", [])), "fixed": ", ".join(vuln.get("fix_versions", [])) or "no fix yet",
+                          "fix_versions": vuln.get("fix_versions", []),
                       }
               return found
 
@@ -158,12 +164,18 @@ jobs:
               base = load_audit(os.environ["BASE_JSON"]) if is_pr else {}
               ignores, on_existing = load_ignores(os.environ.get("PYPROJECT", "pyproject.toml"))
 
-              # Each ignore entry that has passed its end date is a problem of its own, found or not
+              # On main, what has no fixed version can be left to explain-audit.yml
+              agent_decides = not is_pr and os.environ.get("AGENT_DECIDES") == "true"
+              left_to_agent = {i for v in head.values() if agent_decides and not v["fix_versions"]
+                               for i in {v["id"], *v["aliases"]}}
+
+              # Each ignore entry that has passed its end date is a problem of its own, found or not,
+              # unless the agent is about to look at that vulnerability again
               for entry in ignores.values():
-                  if entry["until"] < today:
+                  if entry["until"] < today and entry["id"] not in left_to_agent:
                       problems.append(f"Ignore of {entry['id']} ended on {entry['until']}: look again, then remove or extend it")
 
-              rows = []
+              rows, unresolved = [], []
               for key, vuln in sorted(head.items()):
                   entry = next((ignores[i] for i in {vuln["id"], *vuln["aliases"]} if i in ignores), None)
                   where = f"{vuln['package']} {vuln['version']}, {vuln['id']} (fixed in: {vuln['fixed']})"
@@ -190,8 +202,13 @@ jobs:
                   # On main, a scheduled or a manual build, any known vulnerability fails
                   else:
                       status, level = "known vulnerability", "error"
-                      problems.append(f"{where}. Update it (Renovate's security PR, or uv lock --upgrade-package "
-                                      f"{vuln['package']}), or add an ignore entry with a reason and an end date.")
+                      if vuln["id"] in left_to_agent:
+                          status, level = "no fixed version, the agent looks at it next", "warning"
+                      unresolved.append({**{k: vuln[k] for k in ("package", "version", "id", "fix_versions")},
+                                         "aliases": sorted(vuln["aliases"])})
+                      if level == "error":
+                          problems.append(f"{where}. Update it (Renovate's security PR, or uv lock --upgrade-package "
+                                          f"{vuln['package']}), or add an ignore entry with a reason and an end date.")
 
                   # Errors get their annotation below, with what to do, so each problem shows once
                   if level != "error":
@@ -208,6 +225,10 @@ jobs:
               if os.environ.get("GITHUB_STEP_SUMMARY"):
                   with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
                       f.write("\n".join(lines) + "\n")
+              # What main still has to decide on, for explain-audit.yml
+              if unresolved and os.environ.get("UNRESOLVED_JSON"):
+                  with open(os.environ["UNRESOLVED_JSON"], "w") as f:
+                      json.dump(unresolved, f)
               for p in problems:
                   print(f"::error title=Audit::{p}")
               print(f"{len(head)} known vulnerabilities, {len(problems)} to fix")
@@ -216,3 +237,14 @@ jobs:
 
           main()
           PY
+
+      # Only written on main, when a vulnerability is left to decide on
+      - name: Keep what is left to decide
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: audit-unresolved
+          path: ${{ runner.temp }}/unresolved.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7

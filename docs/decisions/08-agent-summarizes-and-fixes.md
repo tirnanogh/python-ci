@@ -16,6 +16,7 @@ The guardrails:
 - It reads the project's CLAUDE.md, taken from the base branch so a PR can't change it, and follows the same rules I give Claude Code when I work.
 - It works from an allow list: read, edit, commit, push to the PR branch, read CI logs, comment. Nothing else.
 - It can't touch `pyproject.toml`, `uv.lock`, CI files, the Renovate config or CLAUDE.md. Its edit tool is denied on them, and the script it pushes with refuses a commit that changes one. If the fix needs that, it says so.
+- When it analyses a vulnerability on `main`, its token is read-only. It returns an analysis, and a script with no agent in it writes the ignore entry and opens the PR. The script sets the end date, and only takes advisories the audit reported.
 - It's told never to update expected values in tests. That one is only an instruction. A fix can have a good reason to change a test, like a renamed function, so no simple check can tell. I look at it in review.
 - It can only open GitHub, PyPI and a few documentation sites. It reads text written by strangers, and this limits where that text could send it.
 - A turn limit, so a hard case stops instead of burning tokens.

@@ -7,6 +7,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "python-ci.yml"
 
 JINJA: dict[str, object] = {"name": "jinja2", "version": "3.1.2", "vulns": [
@@ -108,3 +110,30 @@ def test_missing_report_fails(tmp_path: Path):
     (tmp_path / "pyproject.toml").write_text("")
     env = dict(os.environ, HEAD_JSON=str(tmp_path / "nothing.json"), PYPROJECT=str(tmp_path / "pyproject.toml"))
     assert subprocess.run([sys.executable, "-c", gate_script()], env=env, capture_output=True).returncode != 0
+
+
+def test_main_leaves_what_is_to_decide_for_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    left = tmp_path / "unresolved.json"
+    monkeypatch.setenv("UNRESOLVED_JSON", str(left))
+    run(tmp_path, [PANDAS], base=[PANDAS])
+    run(tmp_path, [PANDAS], pyproject=ignore("GHSA-aaaa-bbbb-cccc"))
+    assert not left.exists()
+    run(tmp_path, [PANDAS])
+    assert json.loads(left.read_text()) == [
+        {"package": "pandas", "version": "2.2.0", "id": "GHSA-aaaa-bbbb-cccc", "fix_versions": [], "aliases": []}]
+
+
+def test_main_leaves_only_what_has_no_fix_to_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("AGENT_DECIDES", "true")
+    code, out = run(tmp_path, [PANDAS])
+    assert code == 0 and "::warning" in out
+    assert run(tmp_path, [PANDAS, JINJA])[0] == 1
+    assert run(tmp_path, [PANDAS], base=[])[0] == 1
+
+
+def test_an_ignore_that_ended_goes_back_to_the_agent_or_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    ended = ignore("GHSA-aaaa-bbbb-cccc", until="2026-12-01")
+    assert run(tmp_path, [PANDAS], pyproject=ended)[0] == 1
+    monkeypatch.setenv("AGENT_DECIDES", "true")
+    assert run(tmp_path, [PANDAS], pyproject=ended)[0] == 0
+    assert run(tmp_path, [CLEAN], pyproject=ended)[0] == 1

@@ -39,10 +39,37 @@ The behavior change class is where contract snapshots would help most (see What'
 
 These classes come from the Python projects here. A repo with services, containers or infrastructure code would have others, like a base image change or a provider API change, with the same split between what the agent fixes and what it only summarizes.
 
+## A vulnerability on main with no fix
+
+The same class exists without a PR, when an advisory comes out for a version already on `main`. The first real case was CVE-2026-137940 in Pillow, in December 2026. The bug was in a module my projects never use, and the fix was merged but not released.
+
+The agent looks for a path from the project to the vulnerable code, in the project and in its installed dependencies, and for the planned release of the fix. Then it always opens a PR with an ignore entry that ends the day after that release. The title and the first line say what matters most, the worst it can do as far as anyone knows (only a crash for now, or a data leak, or code execution) and when the fix is due. The message links the CVE so I can check it myself, then gives a summary, whether the bug can be reached from my code, the proposed solution and a timeline.
+
+Whether it can be reached is a list of everything the bug needs at the same time, and which of those are true here. For the Pillow one, a crafted TIFF could get in, but it also needed a call to `ImageMath` that my code never makes.
+
+A colour says how far to trust it, in the title and as a label.
+
+| Trust | When | The PR | The build on `main` |
+|---|---|---|---|
+| 🟢 high | No path found, at least one condition of the bug clearly isn't met, and the agent is highly confident | Ready to merge | Passes, with a warning |
+| 🟠 medium | Not sure, or less confident | A draft | Fails |
+| 🔴 low | The project may be affected | A draft, and the entry says the risk is accepted | Fails |
+
+The goal is to give the agent autonomy while a person still owns the decision. A person in a hurry will merge without reading, me included. So only a green PR can be merged in one click. For the others I have to mark the draft ready first, which is a decision I make under my own name. Closing the PR means no, and the build then fails until the fix is in. If the agent gives no answer, the build fails too. And every entry ends, so the question comes back.
+
+The agent stays at level 1 here. It prepares everything, and I decide.
+
+## Planned, trying the fix as soon as it's out
+
+Not built yet. While an ignore entry exists, a daily check looks for a newer version of the package. When there is one, it upgrades `uv.lock` on a branch, removes the ignore entry and runs CI. The audit says if the vulnerability is really gone, and the PR reports it. No agent is needed for that, unless the build breaks.
+
+The same check should read the advisory again. A crash can turn out to be worse once people look into it, and an ignore entry goes by the CVE's id, so today nothing would tell me before its end date. If the advisory changed, the question is asked again.
+
 ## What real cases will decide
 
 The goal of the ladder is level 3, where the agent fixes a validated class alone and I'm only notified. I don't have the cases yet to write good rules for it, so these stay questions.
 - How many fixes kept as they were are enough for a class to move up?
+- Does a merge prove anything? I may have merged without reading, so "kept as it was" doesn't mean the agent was right. A better record may be what happened afterwards, or a sample I check for real.
 - The agent picks the class itself. What confirms it got it right? For typing and lint, CI can, since only pyright or only ruff fails. For the others I don't know yet.
 - What if the fix changes a test? The tests are the proof that the fix works, so it may need a level of its own.
 - Can a major merge without me when its class is trusted? Today the policy says no.
