@@ -300,3 +300,8 @@ def test_only_green_lets_the_build_pass(changes: dict[str, str], passes: bool):
     step = textwrap.dedent(WORKFLOW.read_text().split("- name: Pass or fail the build")[1].split("        run: |\n")[1])
     env = {**os.environ, "FIND": "success", "ADVISORIES": "", "ASKED": "", "DEFERRED": "", "TRUST": "", **changes}
     assert (subprocess.run(["bash", "-e", "-c", step], env=env).returncode == 0) == passes
+
+
+def test_the_agent_accepts_the_build_this_workflow_starts():
+    text = WORKFLOW.read_text()
+    assert "gh workflow run" in text and 'allowed_bots: "github-actions"' in text

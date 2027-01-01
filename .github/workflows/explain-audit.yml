@@ -227,6 +227,8 @@ jobs:
           anthropic_api_key: ${{ secrets.anthropic-api-key }}
           # The job's read-only token, not the one of the Claude app, which can write
           github_token: ${{ github.token }}
+          # After a push, this workflow starts the build itself, and the action refuses bots by default
+          allowed_bots: "github-actions"
           prompt: |
             REPO: ${{ github.repository }}
             ADVISORIES: ${{ needs.find.outputs.advisories }}
