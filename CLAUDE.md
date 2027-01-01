@@ -1,8 +1,8 @@
 # python-ci: notes for Claude Code
 
 Shared CI for my Python projects: a reusable workflow (`python-ci.yml`), a Renovate preset
-(`default.json`), an agent workflow (`fix-pr.yml`) and an email on each merged update
-(`notify-merge.yml`). The README is the spec, `docs/` holds
+(`default.json`), an agent workflow (`fix-pr.yml`) and emails on merged updates
+(`notify-merge.yml`) and on updates that wait (`notify-waiting.yml`). The README is the spec, `docs/` holds
 the policy, the classes of problems and the decisions.
 
 ## Before calling a change done
@@ -18,7 +18,8 @@ the shared workflow itself.
 
 The audit's decision step is Python inside `python-ci.yml`, so a project needs nothing but the
 workflow. `tests/test_audit_gate.py` runs it from there: change the rules and their tests together.
-Same for the agent's push script in `fix-pr.yml` and `tests/test_push_fix.py`.
+Same for the agent's push script in `fix-pr.yml` and `tests/test_push_fix.py`, and
+for the comments of the two notify workflows and `tests/test_notify.py`.
 
 ## Conventions
 

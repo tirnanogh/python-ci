@@ -10,10 +10,10 @@ How much the tests can be trusted, and where a person's time is best spent.
 - Every update waits 3 days after its release. A broken or malicious release is often found and pulled in that time, by others.
 - Security fixes skip the wait and the weekly schedule. Waiting 3 days would leave a known hole open for 3 days. After that they follow the same rules as any update. A patch or minor merges alone if CI passes, a major waits for me.
 - Majors get one PR each and wait for me.
-- Python version updates too. Renovate counts 3.14 to 3.15 as a minor, but CI tests a fixed list of versions, so its green build wouldn't cover the new one.
+- Python version updates too, with the `major` label. Renovate counts 3.14 to 3.15 as a minor, but for Python it can remove things like a major does. CI also tests a fixed list of versions, so its green build doesn't cover the new one until I add it there.
 - `main` requires the CI checks, so nothing merges on a red build.
 - Every merged update sends me an email with the packages and their versions. Merging alone doesn't mean merging unseen.
-- A PR that waits for a person is assigned to them, majors when they open, the others when their checks fail. Each project names its own assignees in its `renovate.json`, since who looks after a project isn't the shared policy's business.
+- A PR that waits for a person is assigned to them, majors when they open, the others when their checks fail. Each project names its own assignees in its `renovate.json`, since who looks after a project isn't the shared policy's business. A comment then says what the update is, why it waits and what CI says, because GitHub's assignment email doesn't.
 
 ## The trade-offs
 

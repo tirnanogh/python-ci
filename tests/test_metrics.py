@@ -34,6 +34,10 @@ def test_security_wins_over_major():
     assert update_type([], "Update pandas") == "patch or minor"
 
 
+def test_a_python_version_is_not_counted_as_a_major():
+    assert update_type(["python", "major"], "Update python") == "python"
+
+
 def test_share_merged_by_bot_per_type():
     table = pr_table([pr(1), pr(2), pr(3, ["major"], merged_by="tirnanogh"), pr(4, merged_after_h=None)])
     share = auto_merge_share(table).set_index("update_type")

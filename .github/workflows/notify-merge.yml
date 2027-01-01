@@ -37,9 +37,9 @@ jobs:
             base64 -d | jq -r '.assignees // [] | map("@" + .) | join(" ")')
           {
             printf '%s, **%s** was merged into `%s` by %s.\n\n' "${mentions:-@$OWNER}" "$TITLE" "$BASE" "$MERGED_BY"
-            # Renovate's table of versions, everything above the first line of the description
-            # that is only ---. The release notes below it are too long for an email.
-            printf '%s\n' "$BODY" | tr -d '\r' | awk '/^---$/ { exit } { print }'
+            # Renovate's table of versions. It starts after any banner Renovate puts on top, and ends
+            # at the first line that is only ---. The release notes below it are too long for an email.
+            printf '%s\n' "$BODY" | tr -d '\r' | awk '/^This PR contains/ { on = 1 } /^---$/ { exit } on { print }'
             if [ -n "$LABELS" ]; then printf 'Labels: %s\n\n' "$LABELS"; fi
             printf 'Release notes are in the [PR description](%s).\n' "$URL"
           } > "$RUNNER_TEMP/comment.md"

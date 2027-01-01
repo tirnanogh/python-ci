@@ -11,14 +11,15 @@ AGENT = "claude[bot]"
 def update_type(labels: list[str], title: str) -> str:
     """The kind of update a PR carries, from the labels the preset gives it.
 
-    Security comes first: a security fix can also be a major, and it's the case that matters."""
+    Security comes first: a security fix can also be a major, and it's the case that matters.
+    Python comes before major: a Python version PR carries both labels."""
 
     if "security" in labels:
         return "security"
-    if "major" in labels:
-        return "major"
     if "python" in labels:
         return "python"
+    if "major" in labels:
+        return "major"
     if "lock file maintenance" in title.lower():
         return "lock file"
     return "patch or minor"

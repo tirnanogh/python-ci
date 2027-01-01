@@ -6,7 +6,7 @@
 |---|---|
 | Patch or minor release | Proposed 3 days after its release, grouped in one PR a week, merged alone if CI passes |
 | Major release | One PR each, labelled `major`, never merged without me |
-| Python version (`.python-version`, `requires-python`) | One PR each, labelled `python`, never merged without me. CI tests a fixed list of versions, so a green build says nothing about the new one |
+| Python version (`.python-version`, `requires-python`) | One PR each, labelled `python` and `major`, never merged without me. Renovate calls 3.14 to 3.15 a minor, I treat it as a major. CI tests a fixed list of versions, so a green build only covers the new one once it's in that list |
 | Security fix | Proposed right away, labelled `security`, no 3-day wait |
 | Indirect dependencies | Audited on every build like the direct ones. Their versions are refreshed in `uv.lock` once a week, merged alone if CI passes. A security fix can't wait for Monday: `uv lock --upgrade-package NAME` |
 | GitHub Actions | Pinned by commit SHA, updated by Renovate like any dependency |
@@ -17,7 +17,7 @@ Every update goes through a PR, so the history says what changed, when, and whet
 
 When a Renovate PR is merged, I get an email with the packages and their old and new versions. It's a comment on the PR that mentions me, so it stays in the history too.
 
-A PR that waits for me is assigned to me, which sends an email too. A major or a Python version is assigned when it opens, an update that merges alone only if its checks fail. Renovate does it on its own. So an assignment means I have something to do, and a merge email is for information.
+A PR that waits for me is assigned to me, which sends an email too. A major or a Python version is assigned when it opens, an update that merges alone only if its checks fail. Renovate does it on its own. GitHub's email for that only says I was assigned, so a comment that mentions me follows, with the versions, why the PR waits, what CI says, and a warning if CI didn't test the new Python version. So an assignment means I have something to do, and a merge email is for information.
 
 Each project says who is notified, in the `assignees` of its `renovate.json`. The shared preset names nobody. A project without that line gets no assignment, and its merge emails go to the repo's owner. [Decision 7](decisions/07-auto-merge-policy.md#who-is-told) says how to extend it.
 
@@ -28,10 +28,11 @@ The ranges in `pyproject.toml` stay open (`numpy>=2.0`). `uv.lock` only pins my 
 ## What's in it
 
 - [`.github/workflows/python-ci.yml`](../.github/workflows/python-ci.yml): the reusable workflow
-  - `check`: ruff, pyright and pytest on each Python version (3.12 to 3.14 by default)
+  - `check`: ruff, pyright and pytest on each Python version (3.12 to 3.15 by default)
   - `audit`: exports exactly what `uv sync` installs, pinned and hashed, and runs pip-audit on it. A project can ignore an advisory that has no fix yet, by ID.
 - [`.github/workflows/fix-pr.yml`](../.github/workflows/fix-pr.yml): the agent, a reusable workflow around the Claude Code GitHub Action, with its guardrails ([decision 8](decisions/08-agent-summarizes-and-fixes.md))
 - [`.github/workflows/notify-merge.yml`](../.github/workflows/notify-merge.yml): the comment on a merged Renovate PR, which GitHub sends by email
+- [`.github/workflows/notify-waiting.yml`](../.github/workflows/notify-waiting.yml): the comment on a Renovate PR that waits for a person
 - [`default.json`](../default.json): the Renovate preset with the policy above
 - [`src/update_metrics/`](../src/update_metrics/): the metrics of the README, from the PR history and the agent's usage files, through `gh`. Run it with `uv run python -m update_metrics owner/repo ...`
 - [`docs/failure-classes.md`](failure-classes.md): the classes of broken updates, the probable process and who acts for each, and the trust ladder
@@ -94,9 +95,9 @@ jobs:
       contents: read
       pull-requests: read
     uses: tirnanogh/python-ci/.github/workflows/python-ci.yml@534bde6e46bdde4d1acca60298496a4ed6d0488a  # v2.2.0
-    # Optional, the default is 3.12 to 3.14
+    # Optional, the default is 3.12 to 3.15
     with:
-      python-versions: '["3.13", "3.14"]'
+      python-versions: '["3.14", "3.15"]'
 
   # The agent, on a Renovate PR whose build fails
   fix:
@@ -164,6 +165,27 @@ jobs:
       contents: read
       pull-requests: write
     uses: tirnanogh/python-ci/.github/workflows/notify-merge.yml@534bde6e46bdde4d1acca60298496a4ed6d0488a  # v2.2.0
+```
+
+`.github/workflows/notify-waiting.yml`, for the comment when Renovate assigns a PR to someone. It comes with the release after v2.2.0.
+
+```yaml
+name: Notify waiting
+
+on:
+  pull_request:
+    types: [assigned]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+    uses: tirnanogh/python-ci/.github/workflows/notify-waiting.yml@<sha>  # the release after v2.2.0
 ```
 
 `renovate.json`:

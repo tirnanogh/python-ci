@@ -1,0 +1,94 @@
+name: Notify waiting
+
+# When Renovate assigns a PR to someone, comments what waits for them and why.
+# GitHub's own email about an assignment only says "Assigned #7". It sends this comment by
+# email too, so there is no mail server or extra secret to set up.
+# Projects call it, and this repo runs it on its own PRs.
+on:
+  workflow_call:
+  pull_request:
+    types: [assigned]
+
+permissions:
+  contents: read
+
+jobs:
+  # The script leaves this job out of the checks by its name: change both together
+  waiting:
+    if: github.event.pull_request.user.login == 'renovate[bot]' && github.event.sender.login == 'renovate[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Read .python-version and the checks, comment on the PR
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+    steps:
+      # tests/test_notify.py runs it from here
+      - name: Comment what waits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSIGNEE: ${{ github.event.assignee.login }}
+          PR: ${{ github.event.pull_request.number }}
+          URL: ${{ github.event.pull_request.html_url }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          has_label() { jq -e --arg name "$1" 'index($name) != null' <<< "$LABELS" > /dev/null; }
+
+          # The names of the checks in one state, separated by commas
+          checks() { jq -r --arg state "$1" '[.[] | select(.state == $state) | .name] | join(", ")' <<< "$all"; }
+
+          # Renovate assigns when it opens the PR, before CI is done. Wait for a result, 5 minutes
+          # at most, and stop at the first failure. This job is left out, or it would wait for itself.
+          for _ in $(seq 20); do
+            sleep 15
+            all=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" | jq -c '
+              [.check_runs[]
+               | select(.name | test("(^| / )waiting$") | not)
+               | {name, state: (if .status != "completed" then "running"
+                                elif .conclusion == "success" then "passed"
+                                elif .conclusion == "skipped" or .conclusion == "neutral" then "skipped"
+                                else "failed" end)}]
+              | sort_by(.name)')
+            if [ -n "$(checks failed)" ]; then break; fi
+            if [ -n "$(checks passed)" ] && [ -z "$(checks running)" ]; then break; fi
+          done
+
+          # Renovate's description says if the PR would merge alone, whatever its labels
+          if grep -qF '**Automerge**: Enabled' <<< "$BODY"; then
+            why="It merges alone when CI passes, and it hasn't."
+          elif has_label python; then
+            why="A Python version never merges alone."
+          elif has_label major; then
+            why="A major never merges alone."
+          else
+            why="This update never merges alone."
+          fi
+
+          {
+            printf '@%s, **%s** is waiting for you.\n\n' "$ASSIGNEE" "$TITLE"
+            printf -- '- Why: %s\n' "$why"
+            for state in failed running passed; do
+              names=$(checks "$state")
+              if [ -n "$names" ]; then printf -- '- CI %s: %s\n' "$state" "$names"; fi
+            done
+
+            # CI tests a fixed list of versions, so a green build may not cover the new Python
+            if has_label python; then
+              version=$(gh api -H "Accept: application/vnd.github.raw" \
+                "repos/$GITHUB_REPOSITORY/contents/.python-version?ref=$SHA" | grep -oE '^[0-9]+\.[0-9]+' || true)
+              if [ -n "$version" ] && ! jq -e --arg v "($version)" 'any(.[]; .name | contains($v))' <<< "$all" > /dev/null; then
+                printf -- '- **Python %s was not tested**, it is not in the versions CI runs on.\n' "$version"
+              fi
+            fi
+
+            # Renovate's table of versions. It starts after any banner Renovate puts on top, and ends
+            # at the first line that is only ---. The release notes below it are too long for an email.
+            printf '\n'
+            printf '%s\n' "$BODY" | tr -d '\r' | awk '/^This PR contains/ { on = 1 } /^---$/ { exit } on { print }'
+            printf 'Release notes, if any, are in the [PR description](%s).\n' "$URL"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"

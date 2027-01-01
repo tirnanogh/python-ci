@@ -48,14 +48,15 @@
       ]
     },
     {
-      "description": "Python version updates: one PR each, never merged without me, since CI tests a fixed list of versions",
+      "description": "Python version updates: one PR each, treated as majors (Renovate calls 3.14 to 3.15 a minor), never merged without me, since CI tests a fixed list of versions",
       "matchDepNames": [
         "python"
       ],
       "groupName": null,
       "automerge": false,
       "labels": [
-        "python"
+        "python",
+        "major"
       ]
     }
   ],
