@@ -14,7 +14,7 @@ on:
       max-turns:
         description: Turn limit, so a hard case stops instead of burning tokens
         type: number
-        default: 30
+        default: 50
     secrets:
       claude-code-oauth-token:
         description: From `claude setup-token`, uses a Claude subscription
@@ -139,6 +139,8 @@ jobs:
                  Summary only, link the upstream issue.
                - flaky-or-infra: unrelated to the update. Summary only, say to rerun.
                - major-green: MODE is summary. Summary only, say what the tests may not cover.
+                 For a new Python version, read its "What's new" page on docs.python.org, above all
+                 what was removed, and look in the CI checks for a job on that version.
             5. Fix only in the classes marked Fix, and only when MODE is not summary. Don't
                touch pyproject.toml, uv.lock, .github/, renovate.json or CLAUDE.md, the push is
                refused if you do, and don't pin a dependency back. You can't run the code or the tests, CI runs them on your
@@ -148,9 +150,48 @@ jobs:
             6. Add the label agent:<class> to the PR (gh pr edit --add-label), creating it
                first with gh label create if it doesn't exist. It's how the record of
                each class is counted.
-            7. Always comment on the PR (gh pr comment), short, in this order: the class and
-               why, the changelog entries that matter for this repo, what you changed or why
-               you didn't, what a person should check, how sure you are.
+            7. Always comment on the PR (gh pr comment), in the format below. Write short plain
+               sentences, with no semicolon and no dash between clauses. Assume the person may
+               merge after reading the first line only, so it has to be right on its own.
+
+            The format, without the code fence:
+
+            ```
+            <colour> **<verdict>. <what this update means for this repo, in one sentence>**
+
+            **Summary:** <what the update is, and what CI says, in one to three sentences>
+
+            | What changed upstream | Here | Why |
+            |---|---|---|
+            | <one change that could matter> | <Yes, No or Possible> | <the file and line, or where you searched> |
+
+            **Proposed action:** <merge, wait, or what to do first. What you changed, if you pushed a fix>
+
+            **Check it yourself:** <links to the release notes and the migration guide>
+
+            **Class:** <class>, <why, in a few words>. Confidence: <low, medium or high>.
+
+            <details><summary>What was searched, and what that can miss</summary>
+
+            - <one item per search, with what you found>
+
+            Not checked:
+
+            - <one item per thing the search or the tests can miss>
+
+            </details>
+            ```
+
+            Here says if the change touches code this repo uses. Put the changes that do first,
+            then the ones people would worry about and that don't. Ten rows at most.
+
+            The colour and the verdict:
+            - 🟢 "Nothing found against merging": CI passes or is still running, no change touches
+              this repo, and your confidence is high. Say if CI was still running.
+            - 🟠 "Check this first": a change may touch this repo, CI doesn't cover it, or you
+              aren't sure. A new Python version CI doesn't test is at least this. So is a fix you
+              pushed, since CI hasn't run on it yet.
+            - 🔴 "Don't merge yet": CI fails and you didn't fix it, or a change breaks this repo.
 
             Run one command at a time, never several joined with ; or &&. Each part is
             checked against your allowed tools, and one refused part refuses the whole line.
